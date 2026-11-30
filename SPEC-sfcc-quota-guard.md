@@ -24,7 +24,7 @@ set of patterns that have a direct, known cost in B2C Commerce.
 
 ## Constraints (hard)
 
-### Break nothing that `sfcc-eu` already uses
+### Break nothing a consuming repo already uses
 
 - **Additive only.** A new workspace member and a new binary. No edits to the
   behaviour or public signatures of `isml-lsp`, `sfcc-core`, `log-diff`,
@@ -126,7 +126,7 @@ var p = ProductMgr.getProduct(id);
 ## Surfaces (beyond v1)
 
 The crate is the engine; these consume its `--json` in the SFCC checkout that is
-being guarded (e.g. `sfcc-eu`), and are still to build:
+being guarded (the consuming repo), and are still to build:
 
 1. Git hook (pre-push) — same install path as `sfcc-upload install-hook`.
 2. CI job in the consuming repo — annotate the PR diff.

@@ -1393,7 +1393,7 @@ fn short_host(host: &str) -> String {
     host.split('.').next().unwrap_or(host).to_string()
 }
 
-/// `C:\...\sfcc-eu\source\cartridges` as `sfcc-eu`.
+/// `C:\...\storefront\source\cartridges` as `storefront`.
 fn checkout_name(cartridges: &str) -> String {
     Path::new(cartridges)
         .ancestors()
@@ -1564,7 +1564,10 @@ mod tests {
 
     #[test]
     fn names_a_checkout_by_its_folder_not_by_source() {
-        assert_eq!(checkout_name("/work/sfcc-eu/source/cartridges"), "sfcc-eu");
+        assert_eq!(
+            checkout_name("/work/storefront/source/cartridges"),
+            "storefront"
+        );
         assert_eq!(checkout_name("/work/shop/cartridges"), "shop");
     }
 
@@ -1585,7 +1588,7 @@ mod tests {
             identity: "zzzz-005_dx__develop".into(),
             status: upload::Status {
                 state: upload::State::Synced,
-                cartridges: "/work/sfcc-eu/source/cartridges".into(),
+                cartridges: "/work/storefront/source/cartridges".into(),
                 hostname: "zzzz-005.dx.commercecloud.salesforce.com".into(),
                 code_version: "develop".into(),
                 files: 0,
