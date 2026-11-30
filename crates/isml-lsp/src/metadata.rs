@@ -99,6 +99,11 @@ impl Metadata {
         self.types.contains_key(type_id)
     }
 
+    /// The object types the metadata extends, to sweep every definition.
+    pub fn type_ids(&self) -> impl Iterator<Item = &str> {
+        self.types.keys().map(String::as_str)
+    }
+
     fn visit(&mut self, dir: &Path, depth: usize) {
         if depth > MAX_DEPTH {
             return;
@@ -265,6 +270,14 @@ mod tests {
         assert_eq!(definition.values, ["SS25", "FW25"]);
         assert_eq!(definition.value_type.as_deref(), Some("enum-of-string"));
         assert_eq!(definition.display_name.as_deref(), Some("Drop"));
+    }
+
+    #[test]
+    fn lists_the_types_it_extends() {
+        let metadata = sample("type-ids");
+        let mut types: Vec<&str> = metadata.type_ids().collect();
+        types.sort_unstable();
+        assert_eq!(types, ["Product", "SitePreferences"]);
     }
 
     #[test]

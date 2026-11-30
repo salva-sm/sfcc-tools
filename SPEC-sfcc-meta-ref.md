@@ -52,14 +52,15 @@ distance ≤ 2) as a "did you mean" suggestion.
 `find <attribute>` / `find <Type>.<attribute>` is implemented: a pure code
 search that lists every access location, with the receiver type beside each.
 
+`dead` is implemented as its own command: custom attributes the metadata defines
+but no code references. Heuristic — a dynamic `custom[expr]` access or a
+concatenated preference name is invisible — so it only informs and never gates
+(exit 0). It reads the extended types through `isml_lsp`'s `Metadata::type_ids`,
+the one additive accessor this crate needed, and prints `Type.attribute` with no
+line, since a dead attribute points at the schema, not a line of code.
+
 ## Later
 
-- `dead-custom-attribute` (opt-in `--dead`): defined in the metadata, referenced
-  nowhere in the scanned code. Heuristic — a dynamic `custom[expr]` access and a
-  concatenated preference name are invisible — so it is a separate, lower-confidence
-  section, never a gate. Needs an additive accessor on `isml_lsp`'s `Metadata` to
-  enumerate the extended types, and a locationless output shape (a dead attribute
-  points at the schema, not a line of code).
 - Custom object types by id (`CustomObjectMgr.getCustomObject('Type', …)`),
   service ids and job ids.
 

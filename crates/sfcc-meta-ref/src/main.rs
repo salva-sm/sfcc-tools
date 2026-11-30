@@ -3,6 +3,7 @@
 //! — does not define. Reads the checkout alone; no instance, no network.
 
 mod check;
+mod dead;
 mod find;
 mod finding;
 mod report;
@@ -48,6 +49,8 @@ struct CheckArgs {
 enum Command {
     /// List every place a custom attribute is used: `season` or `Product.season`.
     Find(FindArgs),
+    /// List custom attributes the metadata defines but no code references.
+    Dead(DeadArgs),
 }
 
 #[derive(Args)]
@@ -59,10 +62,21 @@ struct FindArgs {
     json: bool,
 }
 
+#[derive(Args)]
+struct DeadArgs {
+    /// Emit the dead attributes as JSON.
+    #[arg(long)]
+    json: bool,
+    /// Read the metadata from a git ref (a mirror branch) instead of the working tree.
+    #[arg(long, value_name = "GIT-REF")]
+    metadata_ref: Option<String>,
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
         Some(Command::Find(args)) => find::run(&args.name, args.json),
+        Some(Command::Dead(args)) => dead::run(args.metadata_ref.as_deref(), args.json),
         None => check_references(cli.check),
     }
 }
