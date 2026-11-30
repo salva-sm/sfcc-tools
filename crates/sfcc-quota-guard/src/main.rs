@@ -4,6 +4,7 @@
 //! receiver type, not a name match.
 
 mod finding;
+mod isml_scan;
 mod report;
 mod rules;
 mod scan;
@@ -43,6 +44,9 @@ fn main() -> ExitCode {
             continue;
         };
         findings.extend(rules::inspect(file, &text, &workspace));
+        if file.extension().and_then(|e| e.to_str()) == Some("isml") {
+            findings.extend(isml_scan::inspect(file, &text));
+        }
     }
     findings.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
 
