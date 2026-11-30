@@ -1,8 +1,15 @@
-//! The rules. v1 ships three in-loop cost patterns; they share one scaffolding
-//! (parse, loop detection, context, suppression) and differ only in which
-//! `(class, method)` they match and how they phrase it.
+//! The rules. Two shapes share one file:
 //!
-//! A rule fires on the *resolved* receiver type, not a name match: `isml_lsp`'s
+//! - **In-loop cost** (`mgr-query`, `service-call`, `co-write`, `transaction`):
+//!   a member call on a resolved `dw.*` receiver, lexically inside a loop. These
+//!   are table-driven — `RULES` — and differ only in which `(class, method)` they
+//!   match and how they phrase it.
+//! - **Expensive logging** (`expensive-log-hot-path`): a `Logger` call whose
+//!   message is built eagerly and runs even when the level is off. It inspects
+//!   the argument and the enclosing guard, not just the receiver, so it is its
+//!   own pass rather than a table row.
+//!
+//! Both fire on the *resolved* receiver type, not a name match: `isml_lsp`'s
 //! `Types::of` tells us the thing before `.getProduct(...)` really is a
 //! `dw.catalog.ProductMgr`, so a local `var ProductMgr = somethingElse` does not
 //! trip it.
@@ -123,6 +130,11 @@ const ITER_METHODS: [&str; 8] = [
     "forEach", "map", "filter", "reduce", "some", "every", "find", "flatMap",
 ];
 
+const LOG_CLASSES: [&str; 2] = ["dw.system.Logger", "dw.system.Log"];
+const LOG_METHODS: [&str; 3] = ["debug", "info", "trace"];
+const LOG_FIX: &str =
+    "pass the value as a {0} placeholder argument, or guard the call with an is...Enabled() check";
+
 pub fn inspect(file: &Path, text: &str, workspace: &Workspace) -> Vec<Finding> {
     let Some(parsed) = Parsed::new(file, text) else {
         return Vec::new();
@@ -135,63 +147,123 @@ pub fn inspect(file: &Path, text: &str, workspace: &Workspace) -> Vec<Finding> {
         workspace,
         open: &open,
     };
-    let context = classify(file);
     let lines: Vec<&str> = text.lines().collect();
+    let pass = Pass {
+        script: &script,
+        file,
+        context: Context::of(file),
+        lines: &lines,
+    };
 
     let mut findings = Vec::new();
     for &node in script.nodes() {
-        if node.kind() != "call_expression" {
-            continue;
-        }
-        let Some(callee) = node.child_by_field_name("function") else {
+        let Some((object, method)) = member_call(&script, node) else {
             continue;
         };
-        if callee.kind() != "member_expression" {
-            continue;
-        }
-        let (Some(object), Some(property)) = (
-            callee.child_by_field_name("object"),
-            callee.child_by_field_name("property"),
-        ) else {
-            continue;
-        };
-        let method = script.text(property);
         let Some(class) = types.of(object) else {
             continue;
         };
-
-        // The loop walk is shared by every rule and costs a parent chain, so pay
-        // it once, and only when some rule has already matched the call.
-        let mut looped: Option<bool> = None;
-        for rule in RULES {
-            if !(rule.matches)(&class, method) {
-                continue;
-            }
-            if !*looped.get_or_insert_with(|| in_loop(&script, node)) {
-                continue;
-            }
-            let point = node.start_position();
-            findings.push(Finding {
-                file: file.display().to_string(),
-                line: point.row + 1,
-                col: point.column + 1,
-                rule: rule.id,
-                severity: severity(rule, context),
-                context,
-                message: (rule.message)(&class, method),
-                fix: rule.fix,
-                suppressed: suppressed(&lines, point.row, rule.id),
-            });
+        for verdict in [
+            pass.cost_in_loop(node, &class, method),
+            pass.expensive_log(node, &class, method),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            findings.push(pass.finding(node, verdict));
         }
     }
     findings
 }
 
-fn severity(rule: &Rule, context: Context) -> Severity {
-    match context {
-        Context::Storefront => rule.storefront,
-        _ => rule.base,
+/// What a rule concluded about a node, before it is placed and suppression-checked.
+struct Verdict {
+    rule: &'static str,
+    severity: Severity,
+    message: String,
+    fix: &'static str,
+}
+
+/// The shared state of one file's scan: the parsed script, where it runs, and the
+/// source lines a suppression reads from.
+struct Pass<'s, 'a> {
+    script: &'s Script<'a>,
+    file: &'s Path,
+    context: Context,
+    lines: &'s [&'s str],
+}
+
+impl<'a> Pass<'_, 'a> {
+    fn finding(&self, node: Node, verdict: Verdict) -> Finding {
+        let point = node.start_position();
+        Finding {
+            file: self.file.display().to_string(),
+            line: point.row + 1,
+            col: point.column + 1,
+            rule: verdict.rule,
+            severity: verdict.severity,
+            context: self.context,
+            message: verdict.message,
+            fix: verdict.fix,
+            suppressed: suppressed(self.lines, point.row, verdict.rule),
+        }
     }
+
+    fn cost_in_loop(&self, node: Node<'a>, class: &str, method: &str) -> Option<Verdict> {
+        let rule = RULES.iter().find(|rule| (rule.matches)(class, method))?;
+        if !in_loop(self.script, node) {
+            return None;
+        }
+        let severity = match self.context {
+            Context::Storefront => rule.storefront,
+            _ => rule.base,
+        };
+        Some(Verdict {
+            rule: rule.id,
+            severity,
+            message: (rule.message)(class, method),
+            fix: rule.fix,
+        })
+    }
+
+    fn expensive_log(&self, node: Node<'a>, class: &str, method: &str) -> Option<Verdict> {
+        if !LOG_CLASSES.contains(&class) || !LOG_METHODS.contains(&method) {
+            return None;
+        }
+        let arguments = node.child_by_field_name("arguments")?;
+        if !costly_message(self.script, arguments) || guarded(self.script, node) {
+            return None;
+        }
+        let looped = in_loop(self.script, node);
+        if !self.context.on_request_path() && !looped {
+            return None;
+        }
+        let base = if self.context == Context::Storefront {
+            Severity::Warn
+        } else {
+            Severity::Info
+        };
+        Some(Verdict {
+            rule: "expensive-log-hot-path",
+            severity: if looped { base.escalated() } else { base },
+            message: log_message(method),
+            fix: LOG_FIX,
+        })
+    }
+}
+
+/// `(receiver, method)` when `node` is a call of the form `receiver.method(...)`.
+fn member_call<'a>(script: &Script<'a>, node: Node<'a>) -> Option<(Node<'a>, &'a str)> {
+    if node.kind() != "call_expression" {
+        return None;
+    }
+    let callee = node.child_by_field_name("function")?;
+    if callee.kind() != "member_expression" {
+        return None;
+    }
+    let object = callee.child_by_field_name("object")?;
+    let property = callee.child_by_field_name("property")?;
+    Some((object, script.text(property)))
 }
 
 fn is_mgr_query(class: &str, method: &str) -> bool {
@@ -227,6 +299,12 @@ fn write_message(class: &str, method: &str) -> String {
 
 fn transaction_message(_class: &str, method: &str) -> String {
     format!("Transaction.{method} opens a transaction once per iteration of this loop")
+}
+
+fn log_message(method: &str) -> String {
+    format!(
+        "{method}() builds its message eagerly; the string is assembled even when {method} logging is off"
+    )
 }
 
 /// Walk ancestors until a loop or a function boundary. A plain function boundary
@@ -276,23 +354,118 @@ fn iter_callback<'a>(script: &Script<'a>, func: Node<'a>) -> bool {
         .is_some_and(|property| ITER_METHODS.contains(&script.text(property)))
 }
 
-fn classify(file: &Path) -> Context {
-    let path = file.to_string_lossy().replace('\\', "/");
-    if path.contains("/controllers/") || path.contains("/templates/") || path.contains("/models/") {
-        Context::Storefront
-    } else if path.contains("/jobs/") || path.contains("steptypes") {
-        Context::Job
-    } else if path.contains("/hooks/") {
-        Context::Hook
-    } else {
-        Context::Unknown
+/// True when the argument subtree assembles a string at call time: a `+` with a
+/// dynamic operand, a `JSON.stringify(...)`, or a `${...}` template substitution.
+fn costly_message<'a>(script: &Script<'a>, arguments: Node<'a>) -> bool {
+    let mut stack = vec![arguments];
+    while let Some(node) = stack.pop() {
+        if node.kind() == "template_substitution"
+            || json_stringify(script, node)
+            || string_concat(script, node)
+        {
+            return true;
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
     }
+    false
+}
+
+fn json_stringify<'a>(script: &Script<'a>, node: Node<'a>) -> bool {
+    if node.kind() != "call_expression" {
+        return false;
+    }
+    let Some(callee) = node.child_by_field_name("function") else {
+        return false;
+    };
+    callee.kind() == "member_expression"
+        && callee
+            .child_by_field_name("object")
+            .is_some_and(|object| script.text(object) == "JSON")
+        && callee
+            .child_by_field_name("property")
+            .is_some_and(|property| script.text(property) == "stringify")
+}
+
+fn string_concat<'a>(script: &Script<'a>, node: Node<'a>) -> bool {
+    if node.kind() != "binary_expression" {
+        return false;
+    }
+    let plus = node
+        .child_by_field_name("operator")
+        .is_some_and(|operator| script.text(operator) == "+");
+    let (Some(left), Some(right)) = (
+        node.child_by_field_name("left"),
+        node.child_by_field_name("right"),
+    ) else {
+        return false;
+    };
+    plus && ((is_string(left) && is_dynamic(right)) || (is_string(right) && is_dynamic(left)))
+}
+
+fn is_string(node: Node) -> bool {
+    matches!(node.kind(), "string" | "template_string")
+}
+
+fn is_dynamic(node: Node) -> bool {
+    !matches!(
+        node.kind(),
+        "string" | "template_string" | "number" | "true" | "false" | "null" | "undefined"
+    )
+}
+
+/// True when the call sits inside an `if (...is...Enabled())` so the eager string
+/// only runs when the level is on.
+fn guarded<'a>(script: &Script<'a>, node: Node<'a>) -> bool {
+    let mut current = node;
+    while let Some(parent) = script.parent(current) {
+        if is_level_guard(script, parent) {
+            return true;
+        }
+        current = parent;
+    }
+    false
+}
+
+fn is_level_guard<'a>(script: &Script<'a>, node: Node<'a>) -> bool {
+    node.kind() == "if_statement"
+        && node
+            .child_by_field_name("condition")
+            .is_some_and(|condition| level_check(script, condition))
+}
+
+fn level_check<'a>(script: &Script<'a>, root: Node<'a>) -> bool {
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if is_level_enabled_call(script, node) {
+            return true;
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    false
+}
+
+fn is_level_enabled_call<'a>(script: &Script<'a>, node: Node<'a>) -> bool {
+    if node.kind() != "call_expression" {
+        return false;
+    }
+    let Some(callee) = node.child_by_field_name("function") else {
+        return false;
+    };
+    callee.kind() == "member_expression"
+        && callee
+            .child_by_field_name("property")
+            .is_some_and(|property| {
+                let name = script.text(property);
+                name.starts_with("is") && name.ends_with("Enabled")
+            })
 }
 
 /// A suppression sits on the line above the finding, or trails its own line, and
 /// must carry `reason="..."`. Without a reason it is ignored — the finding still
 /// reports — so nothing is silenced by an empty wave of the hand.
-fn suppressed(lines: &[&str], row: usize, rule: &str) -> bool {
+pub fn suppressed(lines: &[&str], row: usize, rule: &str) -> bool {
     let marker = format!("quota-guard:allow {rule}");
     let above = row.checked_sub(1).and_then(|r| lines.get(r)).copied();
     let same = lines.get(row).copied();
@@ -421,6 +594,58 @@ for (var i = 0; i < items.length; i++) {
         let found = findings("app/cartridge/controllers/Track.js", src);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].rule, "co-write-in-loop");
+        assert_eq!(found[0].severity, Severity::Warn);
+    }
+
+    #[test]
+    fn eager_debug_concat_on_a_storefront_path_is_warn() {
+        let src = r#"
+var Logger = require('dw/system/Logger');
+function render(product) {
+    Logger.debug('rendering ' + product.ID);
+}
+"#;
+        let found = findings("app/cartridge/controllers/Product.js", src);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rule, "expensive-log-hot-path");
+        assert_eq!(found[0].severity, Severity::Warn);
+    }
+
+    #[test]
+    fn a_guarded_debug_is_clean() {
+        let src = r#"
+var Logger = require('dw/system/Logger');
+function render(basket) {
+    if (Logger.isDebugEnabled()) {
+        Logger.debug('basket=' + JSON.stringify(basket));
+    }
+}
+"#;
+        assert!(findings("app/cartridge/controllers/Cart.js", src).is_empty());
+    }
+
+    #[test]
+    fn the_placeholder_form_of_debug_is_clean() {
+        let src = r#"
+var Logger = require('dw/system/Logger');
+function render(basket) {
+    Logger.debug('basket={0}', basket);
+}
+"#;
+        assert!(findings("app/cartridge/controllers/Cart.js", src).is_empty());
+    }
+
+    #[test]
+    fn eager_debug_in_a_loop_escalates_off_the_request_path() {
+        let src = r#"
+var Logger = require('dw/system/Logger');
+ids.forEach(function (id) {
+    Logger.debug('id=' + id);
+});
+"#;
+        let found = findings("app/cartridge/scripts/jobs/Report.js", src);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rule, "expensive-log-hot-path");
         assert_eq!(found[0].severity, Severity::Warn);
     }
 }

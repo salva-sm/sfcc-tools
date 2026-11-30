@@ -3,6 +3,8 @@
 //! value of a literal — only identifiers, member paths and a position — so a
 //! hardcoded secret or a test datum cannot leak through the report or `--json`.
 
+use std::path::Path;
+
 use clap::ValueEnum;
 use serde::Serialize;
 
@@ -22,6 +24,14 @@ impl Severity {
             Severity::High => "high",
         }
     }
+
+    /// One step more severe, because the same pattern bites harder in a loop.
+    pub fn escalated(self) -> Severity {
+        match self {
+            Severity::Info => Severity::Warn,
+            Severity::Warn | Severity::High => Severity::High,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -34,6 +44,28 @@ pub enum Context {
 }
 
 impl Context {
+    /// Where a file runs, by its place in the cartridge. Path heuristics for now;
+    /// hooks.json and steptypes.json would sharpen hook and job.
+    pub fn of(file: &Path) -> Context {
+        let path = file.to_string_lossy().replace('\\', "/");
+        if path.contains("/controllers/")
+            || path.contains("/templates/")
+            || path.contains("/models/")
+        {
+            Context::Storefront
+        } else if path.contains("/jobs/") || path.contains("steptypes") {
+            Context::Job
+        } else if path.contains("/hooks/") {
+            Context::Hook
+        } else {
+            Context::Unknown
+        }
+    }
+
+    pub fn on_request_path(self) -> bool {
+        matches!(self, Context::Storefront | Context::Hook)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Context::Storefront => "storefront",
