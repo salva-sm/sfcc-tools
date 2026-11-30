@@ -54,6 +54,14 @@ const RULES: &[Rule] = &[
         message: write_message,
         fix: "batch the writes and commit every N inside one Transaction",
     },
+    Rule {
+        id: "transaction-in-loop",
+        matches: is_transaction,
+        base: Severity::Info,
+        storefront: Severity::Warn,
+        message: transaction_message,
+        fix: "wrap the loop in one Transaction, or commit in batches of N",
+    },
 ];
 
 /// Manager query methods that each round-trip to the platform; one per iteration
@@ -201,6 +209,10 @@ fn is_co_write(class: &str, method: &str) -> bool {
         && matches!(method, "createCustomObject" | "removeCustomObject")
 }
 
+fn is_transaction(class: &str, method: &str) -> bool {
+    class == "dw.system.Transaction" && matches!(method, "wrap" | "begin")
+}
+
 fn query_message(class: &str, method: &str) -> String {
     format!("{method} on {class} runs once per iteration of this loop")
 }
@@ -211,6 +223,10 @@ fn service_message(_class: &str, _method: &str) -> String {
 
 fn write_message(class: &str, method: &str) -> String {
     format!("{method} on {class} writes once per iteration of this loop")
+}
+
+fn transaction_message(_class: &str, method: &str) -> String {
+    format!("Transaction.{method} opens a transaction once per iteration of this loop")
 }
 
 /// Walk ancestors until a loop or a function boundary. A plain function boundary
@@ -376,6 +392,22 @@ ids.forEach(function (id) {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].rule, "service-call-in-loop");
         assert_eq!(found[0].severity, Severity::Warn);
+    }
+
+    #[test]
+    fn transaction_per_iteration_in_a_job_is_info() {
+        let src = r#"
+var Transaction = require('dw/system/Transaction');
+items.forEach(function (item) {
+    Transaction.wrap(function () {
+        item.save();
+    });
+});
+"#;
+        let found = findings("app/cartridge/scripts/jobs/Save.js", src);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rule, "transaction-in-loop");
+        assert_eq!(found[0].severity, Severity::Info);
     }
 
     #[test]
