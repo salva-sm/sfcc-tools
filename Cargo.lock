@@ -2660,6 +2660,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sfcc-quota-guard"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "isml-lsp",
+ "serde",
+ "serde_json",
+ "tree-sitter",
+]
+
+[[package]]
 name = "sfcc-tui"
 version = "0.6.0"
 dependencies = [
