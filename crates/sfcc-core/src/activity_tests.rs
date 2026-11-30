@@ -63,12 +63,18 @@ fn a_grouped_headline_is_not_mistaken_for_a_path() {
 fn an_error_line_is_red_from_the_badge_to_the_end() {
     let got = roles("[18:10:45] [error]    cannot read file.js: permission denied");
     assert!(got.contains(&(Role::Error, "[error]".to_string())));
-    assert!(got.contains(&(Role::Error, "cannot read file.js: permission denied".to_string())));
+    assert!(got.contains(&(
+        Role::Error,
+        "cannot read file.js: permission denied".to_string()
+    )));
 }
 
 #[test]
 fn ok_and_warn_markers_keep_their_tone() {
-    assert_eq!(roles("[10:00:00] [ok]       done")[2], (Role::Ok, "[ok]".to_string()));
+    assert_eq!(
+        roles("[10:00:00] [ok]       done")[2],
+        (Role::Ok, "[ok]".to_string())
+    );
     assert_eq!(
         roles("[10:00:00] [warn]     careful")[2],
         (Role::Warn, "[warn]".to_string())
@@ -93,6 +99,9 @@ fn any_other_bracketed_word_is_still_a_tag() {
 fn a_line_without_a_timestamp_stays_whole_and_plain() {
     assert_eq!(
         roles("             cartridge/scripts  vouchers.js"),
-        vec![(Role::Plain, "             cartridge/scripts  vouchers.js".to_string())]
+        vec![(
+            Role::Plain,
+            "             cartridge/scripts  vouchers.js".to_string()
+        )]
     );
 }

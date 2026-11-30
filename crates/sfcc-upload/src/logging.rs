@@ -169,7 +169,10 @@ fn tone(role: Role) -> &'static str {
 /// A `[word]` badge whose brackets sit at the column's edges, the word padded
 /// inside them, so every tag shares one column and the paths line up.
 fn badge(word: &str, message: &str) -> String {
-    format!("[{word:<inner$}] {message}", inner = activity::BADGE_WIDTH - 2)
+    format!(
+        "[{word:<inner$}] {message}",
+        inner = activity::BADGE_WIDTH - 2
+    )
 }
 
 /// A line with no tag, its text starting at the same column as the tagged ones'.

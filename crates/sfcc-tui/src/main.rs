@@ -488,7 +488,11 @@ impl App {
             Action::RawLog => text(selected, if self.raw { "clean" } else { "raw" }),
             Action::Reveal => text(
                 self.focus == Focus::Panel && !self.raw && selected,
-                if self.log_reveal { "hide raw" } else { "raw line" },
+                if self.log_reveal {
+                    "hide raw"
+                } else {
+                    "raw line"
+                },
             ),
             Action::PowerSandbox => watcher
                 .filter(|_| sandbox_idle)
@@ -777,7 +781,10 @@ impl App {
                 let mode = if self.raw { "raw" } else { "clean" };
                 (
                     format!(" Sandbox log · {mode} · {version} "),
-                    self.sandbox_log.as_ref().map(Stream::lines).unwrap_or_default(),
+                    self.sandbox_log
+                        .as_ref()
+                        .map(Stream::lines)
+                        .unwrap_or_default(),
                 )
             }
             View::SandboxStatus => (
@@ -1072,7 +1079,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
             .collect(),
     };
 
-    let widest = lines.iter().map(|line| line.chars().count()).max().unwrap_or(0);
+    let widest = lines
+        .iter()
+        .map(|line| line.chars().count())
+        .max()
+        .unwrap_or(0);
     app.scrollable = lines.len() > height;
     app.wide = widest > inner;
     app.scroll = app.scroll.min(lines.len().saturating_sub(height));
@@ -1092,7 +1103,11 @@ fn draw(frame: &mut Frame, app: &mut App) {
         .iter()
         .enumerate()
         .map(|(row, line)| {
-            let painted = if clean { clean_line(line) } else { activity_line(line) };
+            let painted = if clean {
+                clean_line(line)
+            } else {
+                activity_line(line)
+            };
             match cursor == Some(start + row) {
                 true => highlight(painted),
                 false => painted,
@@ -1738,7 +1753,9 @@ mod tests {
     fn streamed(lines: &[&str]) -> Stream {
         Stream {
             child: None,
-            lines: Arc::new(Mutex::new(lines.iter().map(|line| line.to_string()).collect())),
+            lines: Arc::new(Mutex::new(
+                lines.iter().map(|line| line.to_string()).collect(),
+            )),
         }
     }
 
@@ -1782,12 +1799,18 @@ mod tests {
 
     #[test]
     fn clean_log_line_rebuilds_records_and_leaves_the_rest_whole() {
-        let cleaned = clean_log_line(&log_line("INFO", "Foo-Bar|PipelineCall|-abc123", "msg"), Fit::Column);
+        let cleaned = clean_log_line(
+            &log_line("INFO", "Foo-Bar|PipelineCall|-abc123", "msg"),
+            Fit::Column,
+        );
         assert!(cleaned.starts_with("[09:26:33] [INFO]"), "{cleaned}");
         assert!(cleaned.ends_with("msg"), "{cleaned}");
         assert!(!cleaned.contains("custominfo") && !cleaned.contains("PipelineCallServlet"));
         // The controller sits at a fixed column, past the stamp and the level cell.
-        assert_eq!(cleaned.find("[Foo-Bar]"), Some("[09:26:33] ".len() + LEVEL_WIDTH + 1));
+        assert_eq!(
+            cleaned.find("[Foo-Bar]"),
+            Some("[09:26:33] ".len() + LEVEL_WIDTH + 1)
+        );
 
         assert_eq!(
             clean_log_line("$ sfcc-upload logger --color never", Fit::Column),
@@ -1800,17 +1823,31 @@ mod tests {
     fn a_long_controller_is_cut_to_its_column_but_shown_in_full_on_request() {
         let line = log_line("INFO", "HandlerInclude-CachedHook|PipelineCall|-a1", "hi");
         let short = clean_log_line(&line, Fit::Column);
-        assert!(short.contains('…') && !short.contains("CachedHook"), "{short}");
+        assert!(
+            short.contains('…') && !short.contains("CachedHook"),
+            "{short}"
+        );
         assert!(clean_log_line(&line, Fit::Full).contains("[HandlerInclude-CachedHook]"));
     }
 
     #[test]
     fn a_cleaned_line_is_painted_by_level_and_controller() {
-        let warn = clean_log_line(&log_line("WARN", "Account-Show|PipelineCall|-a1", "offline"), Fit::Column);
+        let warn = clean_log_line(
+            &log_line("WARN", "Account-Show|PipelineCall|-a1", "offline"),
+            Fit::Column,
+        );
         let line = clean_line(&warn);
-        let level = line.spans.iter().find(|s| s.content.contains("WARN")).unwrap();
+        let level = line
+            .spans
+            .iter()
+            .find(|s| s.content.contains("WARN"))
+            .unwrap();
         assert_eq!(level.style.fg, Some(Color::Yellow));
-        let name = line.spans.iter().find(|s| s.content.contains("Account-Show")).unwrap();
+        let name = line
+            .spans
+            .iter()
+            .find(|s| s.content.contains("Account-Show"))
+            .unwrap();
         assert_eq!(name.style.fg, Some(Color::White));
 
         // A badge line (not a cleaned record) is left to the plain colourer.
@@ -1819,7 +1856,11 @@ mod tests {
 
     #[test]
     fn the_cursor_reveals_the_full_controller_then_the_raw_record() {
-        let long = log_line("INFO", "HandlerInclude-CachedHook|PipelineCall|-a2", "long one");
+        let long = log_line(
+            "INFO",
+            "HandlerInclude-CachedHook|PipelineCall|-a2",
+            "long one",
+        );
         let mut app = App {
             watchers: vec![watcher_on(Some("started"), None)],
             sandbox_log: Some(streamed(&[
@@ -1839,7 +1880,10 @@ mod tests {
         app.perform(Action::Move(1), 0);
         let hovered = screen(&mut app, 160, 24);
         assert!(hovered.contains("HandlerInclude-CachedHook"), "{hovered}");
-        assert!(!hovered.contains("Sites-guess-Site"), "still cleaned, not raw");
+        assert!(
+            !hovered.contains("Sites-guess-Site"),
+            "still cleaned, not raw"
+        );
 
         // Enter reveals its whole raw record.
         app.perform(Action::Reveal, 0);

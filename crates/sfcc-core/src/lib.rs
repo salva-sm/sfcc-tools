@@ -3,7 +3,6 @@
 pub mod activity;
 #[cfg(feature = "completions")]
 pub mod completions;
-pub mod pipeline;
 pub mod config;
 #[cfg(feature = "daemon")]
 pub mod daemon;
@@ -16,6 +15,7 @@ mod oauth;
 #[cfg(feature = "ocapi")]
 pub mod ocapi;
 pub mod ods;
+pub mod pipeline;
 pub mod state;
 #[cfg(feature = "testing")]
 pub mod testing;

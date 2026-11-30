@@ -66,7 +66,11 @@ pub fn segments(line: &str) -> Vec<Segment> {
 fn tag(body: &str) -> Option<(&str, Role, &str)> {
     let close = body.strip_prefix('[')?.find(']')? + 1;
     // The word may be padded inside the brackets to fill the column.
-    Some((&body[..=close], role_of(body[1..close].trim()), &body[close + 1..]))
+    Some((
+        &body[..=close],
+        role_of(body[1..close].trim()),
+        &body[close + 1..],
+    ))
 }
 
 fn role_of(word: &str) -> Role {
@@ -98,7 +102,10 @@ fn path(out: &mut Vec<Segment>, path: &str) {
         Some((cartridge, _)) => {
             let (folder, name) = split_last(path);
             out.push(seg(cartridge, Role::Cartridge));
-            out.push(seg(&format!("{}/", &folder[cartridge.len()..]), Role::Folder));
+            out.push(seg(
+                &format!("{}/", &folder[cartridge.len()..]),
+                Role::Folder,
+            ));
             out.push(seg(name, Role::File));
         }
     }

@@ -40,7 +40,10 @@ fn head(body: &str) -> Option<Record> {
     let logger = words(body).find(|(_, word)| is_logger(word))?.0;
     let before = &body[..logger];
     Some(Record {
-        level: before.split_whitespace().find(|word| is_level(word)).map(str::to_uppercase),
+        level: before
+            .split_whitespace()
+            .find(|word| is_level(word))
+            .map(str::to_uppercase),
         controller: before
             .split_whitespace()
             .find(|word| word.contains('|'))
@@ -111,7 +114,9 @@ fn is_controller(segment: &str) -> bool {
 
 fn is_thread(word: &str) -> bool {
     word.starts_with(|c: char| c.is_ascii_alphabetic())
-        && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        && word
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 fn is_digits(word: &str) -> bool {

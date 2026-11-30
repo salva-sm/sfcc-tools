@@ -26,20 +26,30 @@ fn a_dotted_logger_and_its_mdc_are_dropped_from_the_message() {
     let line = "[2026-11-24 10:00:00.000 GMT] ERROR PipelineCallServlet|9|Sites-guess-Site|Cart-AddProduct|PipelineCall|-abc123 custom.service.COMM [req-7] inventory record not found";
     assert_eq!(
         clean(line),
-        record(Some("ERROR"), Some("Cart-AddProduct"), "inventory record not found")
+        record(
+            Some("ERROR"),
+            Some("Cart-AddProduct"),
+            "inventory record not found"
+        )
     );
 }
 
 #[test]
 fn a_system_line_takes_its_message_after_the_dash() {
     let line = "[2026-11-24 10:00:00.000 GMT] INFO PipelineCallServlet|5|Sites-guess-Site|Product-Show|PipelineCall|-z9 system.core STOREFRONT - rendering pdp";
-    assert_eq!(clean(line), record(Some("INFO"), Some("Product-Show"), "rendering pdp"));
+    assert_eq!(
+        clean(line),
+        record(Some("INFO"), Some("Product-Show"), "rendering pdp")
+    );
 }
 
 #[test]
 fn a_job_line_stands_its_job_in_for_the_controller() {
     let line = "[SystemJobThread|732|job-123|ProcessOrdersJob] starting the export";
-    assert_eq!(clean(line), record(None, Some("ProcessOrdersJob"), "starting the export"));
+    assert_eq!(
+        clean(line),
+        record(None, Some("ProcessOrdersJob"), "starting the export")
+    );
 }
 
 #[test]
