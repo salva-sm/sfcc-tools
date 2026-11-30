@@ -25,9 +25,13 @@ pub fn workspace() -> Workspace {
     Workspace::scan(&[root], &serde_json::Value::Null)
 }
 
-/// The files to check: either the working-tree diff, or a walk of the given
-/// paths (the current directory when none are named).
-pub fn targets(paths: &[PathBuf], changed_only: bool) -> Vec<PathBuf> {
+/// The files to check: the diff since a git ref, the working-tree diff, or a
+/// walk of the given paths (the current directory when none are named).
+pub fn targets(paths: &[PathBuf], changed_only: bool, since: Option<&str>) -> Vec<PathBuf> {
+    if let Some(reference) = since {
+        let range = format!("{reference}...HEAD");
+        return source_files(git_diff(&["diff", "--name-only", &range]));
+    }
     if changed_only {
         return changed();
     }
@@ -75,24 +79,31 @@ fn is_source(path: &Path) -> bool {
         .is_some_and(|e| EXTENSIONS.contains(&e))
 }
 
-/// Staged and unstaged changes, as a set, keeping only source files that still
-/// exist (a deletion has nothing to scan).
+/// Staged and unstaged changes, keeping only source files that still exist (a
+/// deletion has nothing to scan).
 fn changed() -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    for args in [
-        ["diff", "--name-only"].as_slice(),
-        ["diff", "--name-only", "--staged"].as_slice(),
-    ] {
-        let Ok(output) = Command::new("git").args(args).output() else {
-            continue;
-        };
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
-            let path = PathBuf::from(line);
-            if is_source(&path) && path.exists() {
-                files.push(path);
-            }
-        }
-    }
+    let mut names = git_diff(&["diff", "--name-only"]);
+    names.extend(git_diff(&["diff", "--name-only", "--staged"]));
+    source_files(names)
+}
+
+fn git_diff(args: &[&str]) -> Vec<String> {
+    let Ok(output) = Command::new("git").args(args).output() else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// The source files among `names` that still exist, sorted and deduped.
+fn source_files(names: Vec<String>) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = names
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|path| is_source(path) && path.exists())
+        .collect();
     files.sort();
     files.dedup();
     files
