@@ -2660,6 +2660,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sfcc-meta-diff"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "isml-lsp",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sfcc-meta-ref"
 version = "0.1.0"
 dependencies = [
