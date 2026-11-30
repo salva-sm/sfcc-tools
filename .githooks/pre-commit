@@ -1,0 +1,24 @@
+#!/bin/sh
+# Shared pre-commit hook for this repo. Activate once per clone with:
+#   git config core.hooksPath .githooks
+
+# cargo fmt: the CI job runs `cargo fmt --check` over these crates and fails on
+# any diff, so block the commit here instead of finding out in CI.
+if command -v cargo >/dev/null 2>&1; then
+  if ! cargo fmt --check -p sfcc-upload -p log-diff -p sfcc-core -p sfcc-dap -p sfcc-tui >/dev/null 2>&1; then
+    echo "pre-commit: rustfmt would change files. Run:" >&2
+    echo "  cargo fmt -p sfcc-upload -p log-diff -p sfcc-core -p sfcc-dap -p sfcc-tui" >&2
+    exit 1
+  fi
+fi
+
+# log-diff: only exit status 1 (something pending) blocks the commit; an
+# unreachable sandbox, no dw.json or no log-diff let it through. `log-diff ack`
+# clears what was dealt with.
+if command -v log-diff >/dev/null 2>&1; then
+  log_diff_status=0
+  log-diff check --fail-on-new --no-desktop || log_diff_status=$?
+  if [ "$log_diff_status" -eq 1 ]; then
+    exit 1
+  fi
+fi
