@@ -87,10 +87,15 @@ Each rule is `{ id, matcher, base severity, context modifier, message, fix }`.
 | `remote-include-in-loop`| `<isinclude url=…>` inside `<isloop>` (ISML)                                              | warn  | **high**   |
 | `expensive-log-hot-path`| `Logger.debug/info` whose argument concatenates strings or calls `JSON.stringify`, not guarded by `isDebugEnabled()`, in storefront | info | warn |
 
-- "Query method" is decided from `api.rs` where possible (a `*Mgr` member that
-  returns a `dw.*` object or `SeekableIterator`), with a small curated allow/deny
-  list for the known hot ones (`getProduct`, `queryProfiles`, `searchModel…`).
-- A query inside a *doubly* nested loop escalates one severity level.
+**Status: all six are implemented.** As built:
+
+- The query methods are a curated per-`*Mgr` table (standard `dw.*` API only), the
+  receiver confirmed by `Types::of`.
+- `expensive-log-hot-path` fires on `debug`/`info`/`trace` when the message is
+  assembled at call time (a `+` with a dynamic operand, `JSON.stringify`, or a
+  `${…}` template) and no enclosing `if (…is…Enabled())` guards it, on a request
+  path or in a loop. It is one step more severe inside a loop.
+- Escalating the in-loop cost rules for *doubly* nested loops is a later refinement.
 
 ## Suppression
 
@@ -102,7 +107,8 @@ var p = ProductMgr.getProduct(id);
 ```
 
 - Must carry `reason="…"`. An `allow` without a reason is **ignored** — the
-  finding is still reported, plus one `suppression-without-reason` meta-warning.
+  finding is still reported. (A `suppression-without-reason` meta-warning is a
+  later refinement.)
 - ISML: `<iscomment>quota-guard:allow remote-include-in-loop reason="…"</iscomment>`
   on the line above the `<isinclude>`.
 
@@ -119,12 +125,16 @@ var p = ProductMgr.getProduct(id);
 
 ## Surfaces (beyond v1)
 
-The crate is the engine; these consume its `--json`:
+The crate is the engine; these consume its `--json` in the SFCC checkout that is
+being guarded (e.g. `sfcc-eu`), and are still to build:
 
 1. Git hook (pre-push) — same install path as `sfcc-upload install-hook`.
-2. CI job — annotate the PR diff.
+2. CI job in the consuming repo — annotate the PR diff.
 3. isml-lsp diagnostics — surface findings in the editor as you type.
 4. MCP tool `quota_check(paths)` — let an agent self-correct before uploading.
+
+In *this* repo the crate ships with its own CI job (fmt/clippy/test) and a
+release binary for every platform, next to the other CLIs.
 
 ## Non-goals (v1)
 
@@ -139,10 +149,13 @@ The crate is the engine; these consume its `--json`:
   style of the `isml-lsp` tests.
 - A `--changed-only` test over a temp git repo.
 
-## Open questions
+## Resolved
 
-1. `--changed-only` baseline: working-tree diff only, or also `origin/main`
-   merge-base when run in CI? Proposed default: working tree; `--since <ref>` to override.
-2. Treating `.forEach`/`.map` callback bodies as loop bodies — confirm the AST
-   walk in `js.rs` makes the callback body reachable as a loop context.
-3. How precise to make context classification in v1 vs. path heuristics only.
+1. `--changed-only` scans the working-tree diff (staged and unstaged). A
+   `--since <ref>` for a CI merge-base comparison is deferred.
+2. `.forEach`/`.map`/… callback bodies are treated as loop bodies; a plain
+   (non-callback) function boundary stops the walk, so a helper called once is
+   not flagged.
+3. Context is classified by path heuristics (`controllers/`, `templates/`,
+   `models/`, `jobs/`, `hooks/`); sharpening it from `hooks.json` / `steptypes.json`
+   is a follow-up.
