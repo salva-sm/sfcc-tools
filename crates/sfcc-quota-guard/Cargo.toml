@@ -1,0 +1,19 @@
+[package]
+name = "sfcc-quota-guard"
+version = "0.1.0"
+edition = "2024"
+description = "Static detector of SFCC code patterns that blow API quotas or add request latency"
+license = "MIT"
+
+[[bin]]
+name = "sfcc-quota-guard"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true, features = ["derive"] }
+serde = { workspace = true }
+serde_json.workspace = true
+isml-lsp = { path = "../isml-lsp" }
+# The same tree-sitter the parser is built on, so a `Node` from `isml_lsp`
+# is the very same type this crate walks. Keep the version in lockstep.
+tree-sitter = "0.27.1"
