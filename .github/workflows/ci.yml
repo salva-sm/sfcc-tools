@@ -45,6 +45,15 @@ jobs:
       - run: cargo clippy -p sfcc-meta-ref --all-targets -- -D warnings
       - run: cargo test -p sfcc-meta-ref
 
+  meta-diff:
+    name: sfcc-meta-diff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check -p sfcc-meta-diff
+      - run: cargo clippy -p sfcc-meta-diff --all-targets -- -D warnings
+      - run: cargo test -p sfcc-meta-diff
+
   grammar:
     name: tree-sitter-isml
     runs-on: ubuntu-latest

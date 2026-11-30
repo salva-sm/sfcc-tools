@@ -1,0 +1,16 @@
+[package]
+name = "sfcc-meta-diff"
+version = "0.1.0"
+edition = "2024"
+description = "Compare SFCC metadata between git refs and flag destructive changes"
+license = "MIT"
+
+[[bin]]
+name = "sfcc-meta-diff"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true, features = ["derive"] }
+serde = { workspace = true }
+serde_json.workspace = true
+isml-lsp = { path = "../isml-lsp" }
