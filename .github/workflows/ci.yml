@@ -36,6 +36,15 @@ jobs:
       - run: cargo clippy -p sfcc-quota-guard --all-targets -- -D warnings
       - run: cargo test -p sfcc-quota-guard
 
+  meta-ref:
+    name: sfcc-meta-ref
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check -p sfcc-meta-ref
+      - run: cargo clippy -p sfcc-meta-ref --all-targets -- -D warnings
+      - run: cargo test -p sfcc-meta-ref
+
   grammar:
     name: tree-sitter-isml
     runs-on: ubuntu-latest
