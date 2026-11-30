@@ -28,7 +28,7 @@ jobs:
       # Two real axes, not `include`: all-new include keys merge into every
       # combination, silently collapsing ten jobs into two.
       matrix:
-        crate: [isml-lsp, log-diff, sfcc-upload, sfcc-dap, sfcc-tui, sfcc-quota-guard]
+        crate: [isml-lsp, log-diff, sfcc-upload, sfcc-dap, sfcc-tui, sfcc-quota-guard, sfcc-meta-ref]
         platform:
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, name: x86_64-linux }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, name: aarch64-linux }
@@ -58,7 +58,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = "target/${{ matrix.platform.target }}/release/${{ matrix.crate }}.exe"
-          if ("${{ matrix.crate }}" -in @("sfcc-upload", "log-diff", "sfcc-tui", "sfcc-quota-guard")) {
+          if ("${{ matrix.crate }}" -in @("sfcc-upload", "log-diff", "sfcc-tui", "sfcc-quota-guard", "sfcc-meta-ref")) {
             $asset = "${{ matrix.crate }}-${{ matrix.platform.name }}.exe"
             Copy-Item $bin $asset
           } else {
@@ -88,4 +88,5 @@ jobs:
             sfcc-dap-*
             sfcc-tui-*
             sfcc-quota-guard-*
+            sfcc-meta-ref-*
           generate_release_notes: true

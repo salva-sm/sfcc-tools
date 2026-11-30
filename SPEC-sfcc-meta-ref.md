@@ -49,13 +49,17 @@ AST-precise typing via `Types::of` is a later refinement.
 Each broken custom attribute carries the closest defined attribute id (edit
 distance ≤ 2) as a "did you mean" suggestion.
 
+`find <attribute>` / `find <Type>.<attribute>` is implemented: a pure code
+search that lists every access location, with the receiver type beside each.
+
 ## Later
 
 - `dead-custom-attribute` (opt-in `--dead`): defined in the metadata, referenced
   nowhere in the scanned code. Heuristic — a dynamic `custom[expr]` access and a
   concatenated preference name are invisible — so it is a separate, lower-confidence
-  section, never a gate.
-- `find <attribute>` / `find <Type>.<attribute>`: every access location.
+  section, never a gate. Needs an additive accessor on `isml_lsp`'s `Metadata` to
+  enumerate the extended types, and a locationless output shape (a dead attribute
+  points at the schema, not a line of code).
 - Custom object types by id (`CustomObjectMgr.getCustomObject('Type', …)`),
   service ids and job ids.
 

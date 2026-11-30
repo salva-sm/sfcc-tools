@@ -41,3 +41,15 @@ pub fn human(findings: &[Finding], metadata: &Metadata, scanned: usize) {
         scanned
     );
 }
+
+pub fn found(uses: &[Finding], name: &str) {
+    let mut current = "";
+    for location in uses {
+        if location.file != current {
+            println!("\n{}", location.file);
+            current = &location.file;
+        }
+        println!("  line {:<4} {}", location.line, location.message);
+    }
+    println!("\n  {} uses of {name}", uses.len());
+}
