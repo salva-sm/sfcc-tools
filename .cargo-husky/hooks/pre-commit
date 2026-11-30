@@ -1,6 +1,6 @@
 #!/bin/sh
-# Shared pre-commit hook for this repo. Activate once per clone with:
-#   git config core.hooksPath .githooks
+# Installed into .git/hooks by cargo-husky on the first `cargo test`. Edit it
+# here, not in .git/hooks — the copy there is regenerated.
 
 # cargo fmt: the CI job runs `cargo fmt --check` over these crates and fails on
 # any diff, so block the commit here instead of finding out in CI.

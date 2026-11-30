@@ -34,6 +34,9 @@ libc = { version = "0.2.189", optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# Installs the repo's git hooks (.cargo-husky/hooks) into .git/hooks on the
+# first `cargo test`. user-hooks only — none of its bundled hooks.
+cargo-husky = { version = "1", default-features = false, features = ["user-hooks"] }
 
 [[test]]
 name = "logs"
