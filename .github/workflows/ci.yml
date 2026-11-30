@@ -27,6 +27,15 @@ jobs:
       - run: cargo clippy -p sfcc-core -- -D warnings
       - run: cargo clippy -p sfcc-upload -p sfcc-dap -p sfcc-core -p log-diff -p sfcc-tui --all-features --all-targets -- -D warnings
 
+  quota-guard:
+    name: sfcc-quota-guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check -p sfcc-quota-guard
+      - run: cargo clippy -p sfcc-quota-guard --all-targets -- -D warnings
+      - run: cargo test -p sfcc-quota-guard
+
   grammar:
     name: tree-sitter-isml
     runs-on: ubuntu-latest
