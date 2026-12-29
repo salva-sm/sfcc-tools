@@ -600,7 +600,8 @@ impl App {
                 if self.current().is_some_and(Watcher::stalled) {
                     self.quietly(&["sfcc-upload", "stop"]);
                 }
-                self.quietly(&["sfcc-upload", "start"]);
+                // --reload so a save reloads the storefront tab: the whole point of running the TUI.
+                self.quietly(&["sfcc-upload", "start", "--reload"]);
             }
             Action::StopWatcher => self.quietly(&["sfcc-upload", "stop"]),
             Action::Errors => return Some(&["log-diff", "list", "--pending"]),

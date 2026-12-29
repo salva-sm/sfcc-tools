@@ -4,7 +4,9 @@ use std::time::Duration;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 
-const RELOAD_COMMAND: &str = r#"{"id":1,"method":"Page.reload","params":{"ignoreCache":false}}"#;
+// ignoreCache: during development the storefront must match the code just uploaded, so a cached
+// stylesheet or script is never served over a fresh one.
+const RELOAD_COMMAND: &str = r#"{"id":1,"method":"Page.reload","params":{"ignoreCache":true}}"#;
 const STEP_TIMEOUT: Duration = Duration::from_secs(5);
 const BROWSER_EXTENSIONS: [&str; 3] = [".isml", ".css", ".js"];
 

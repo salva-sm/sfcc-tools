@@ -96,7 +96,7 @@ fn beat(heartbeat: sfcc_core::state::Daemon) -> Beating {
     }))
 }
 
-pub async fn watch(ctx: Ctx, options: WatchOptions) -> Result<()> {
+pub async fn watch(mut ctx: Ctx, options: WatchOptions) -> Result<()> {
     let _uploader = match lock::take(&ctx.config, lock::Kind::Watcher).await? {
         Ok(held) => held,
         Err(owner) => bail!(
@@ -162,7 +162,7 @@ pub async fn watch(ctx: Ctx, options: WatchOptions) -> Result<()> {
         ctx.dav.base_url()
     ));
 
-    let browser = match options.reload_port {
+    ctx.browser = match options.reload_port {
         Some(port) => {
             logging::info(format!(
                 "reloading storefront tabs through DevTools on port {port}"
@@ -186,7 +186,6 @@ pub async fn watch(ctx: Ctx, options: WatchOptions) -> Result<()> {
         activate: true,
         down: None,
     };
-    let browser = browser.as_ref();
     match first {
         Availability::Unavailable(reason) => {
             let not_ready = NotReady {
@@ -209,7 +208,6 @@ pub async fn watch(ctx: Ctx, options: WatchOptions) -> Result<()> {
                 &mut pending,
                 &mut backlog,
                 &mut held,
-                browser,
                 &mut retry,
             )
             .await
@@ -227,7 +225,7 @@ pub async fn watch(ctx: Ctx, options: WatchOptions) -> Result<()> {
                 return Ok(());
             }
             _ = sleep_until(due), if due.is_some() => {
-                retry_queued(&ctx, &mut manifest, &mut pending, &mut backlog, &mut held, browser, &mut retry).await;
+                retry_queued(&ctx, &mut manifest, &mut pending, &mut backlog, &mut held, &mut retry).await;
             }
             _ = requests.tick() => {
                 for request in handoff::take(&ctx.config) {
@@ -244,8 +242,8 @@ pub async fn watch(ctx: Ctx, options: WatchOptions) -> Result<()> {
                 pending.extend(paths);
                 drain_into(&mut receiver, &mut pending).await;
                 match retry {
-                    None => attempt(&ctx, &mut manifest, &mut pending, &mut held, browser, &mut retry).await,
-                    Some(_) => retry_queued(&ctx, &mut manifest, &mut pending, &mut backlog, &mut held, browser, &mut retry).await,
+                    None => attempt(&ctx, &mut manifest, &mut pending, &mut held, &mut retry).await,
+                    Some(_) => retry_queued(&ctx, &mut manifest, &mut pending, &mut backlog, &mut held, &mut retry).await,
                 }
             }
         }
@@ -407,6 +405,7 @@ async fn catch_up(
                 logging::ok("sandbox is back - the queued changes are uploaded");
             }
             report(ctx, held, &stats.sent, &stats.held);
+            refresh_browser(ctx.browser.as_ref(), &stats.sent).await;
             if std::mem::take(&mut backlog.activate) {
                 active::ensure(&ctx.config).await;
             }
@@ -451,7 +450,6 @@ async fn attempt(
     manifest: &mut Manifest,
     pending: &mut BTreeSet<PathBuf>,
     held: &mut Held,
-    browser: Option<&Browser>,
     retry: &mut Option<Retry>,
 ) {
     let touched = std::mem::take(pending);
@@ -463,7 +461,7 @@ async fn attempt(
                 logging::ok("sandbox is back - the queued changes are uploaded");
             }
             report(ctx, held, &synced.sent, &synced.held);
-            refresh_browser(browser, &synced.sent).await;
+            refresh_browser(ctx.browser.as_ref(), &synced.sent).await;
         }
         Err(error) => {
             pending.extend(touched);
@@ -508,7 +506,6 @@ async fn retry_queued(
     pending: &mut BTreeSet<PathBuf>,
     backlog: &mut Backlog,
     held: &mut Held,
-    browser: Option<&Browser>,
     retry: &mut Option<Retry>,
 ) {
     if let Err(not_ready) = probe(ctx).await {
@@ -522,7 +519,7 @@ async fn retry_queued(
         let _ = catch_up(ctx, manifest, pending, backlog, held, retry, None).await;
         return;
     }
-    attempt(ctx, manifest, pending, held, browser, retry).await;
+    attempt(ctx, manifest, pending, held, retry).await;
     if retry.is_none() && std::mem::take(&mut backlog.activate) {
         active::ensure(&ctx.config).await;
     }
