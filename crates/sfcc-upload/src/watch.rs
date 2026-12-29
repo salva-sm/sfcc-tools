@@ -181,6 +181,7 @@ pub async fn watch(ctx: Ctx, options: WatchOptions) -> Result<()> {
             dry_run: false,
             show_progress: !options.problems,
             overwrite: Overwrite::Never,
+            deep: false,
         }),
         activate: true,
         down: None,
@@ -271,6 +272,7 @@ async fn serve(
             true => Overwrite::Always,
             false => Overwrite::Never,
         },
+        deep: request.deep,
     };
     logging::info(match request.full {
         true => "push --full handed over",

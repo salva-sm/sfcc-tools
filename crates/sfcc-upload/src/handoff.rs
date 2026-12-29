@@ -21,6 +21,9 @@ const REPLY: &str = ".reply.json";
 pub struct Request {
     pub id: String,
     pub full: bool,
+    /// Verify every file against the sandbox, not just whole cartridge folders.
+    #[serde(default)]
+    pub deep: bool,
     pub overwrite: bool,
     /// Held paths to act on directly; empty means an ordinary push.
     #[serde(default)]
@@ -78,12 +81,13 @@ fn new_id() -> String {
     format!("{stamp}-{}", std::process::id())
 }
 
-pub fn submit_push(config: &Config, full: bool, overwrite: bool) -> Result<Request> {
+pub fn submit_push(config: &Config, full: bool, deep: bool, overwrite: bool) -> Result<Request> {
     submit(
         config,
         Request {
             id: new_id(),
             full,
+            deep,
             overwrite,
             resolve: Vec::new(),
             keep: false,
@@ -99,6 +103,7 @@ pub fn submit_resolve(config: &Config, resolve: Vec<String>, keep: bool) -> Resu
         Request {
             id: new_id(),
             full: false,
+            deep: false,
             overwrite: !keep,
             resolve,
             keep,
@@ -167,7 +172,7 @@ mod tests {
         let mut config = server.config();
         config.code_version = format!("handoff{}", std::process::id());
 
-        let request = submit_push(&config, false, true).unwrap();
+        let request = submit_push(&config, false, false, true).unwrap();
         assert_eq!(take(&config), vec![request.clone()]);
         assert!(take(&config).is_empty());
 
@@ -194,7 +199,7 @@ mod tests {
         let server = MockDav::start().await;
         let mut config = server.config();
         config.code_version = format!("gone{}", std::process::id());
-        let request = submit_push(&config, false, false).unwrap();
+        let request = submit_push(&config, false, false, false).unwrap();
         let watcher = Owner {
             pid: u32::MAX,
             kind: crate::lock::Kind::Watcher,

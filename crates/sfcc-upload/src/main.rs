@@ -11,6 +11,7 @@ mod manifest;
 mod ocapi;
 mod problems;
 mod push;
+mod reconcile;
 mod reload;
 mod sandbox;
 mod scan;
@@ -276,6 +277,9 @@ struct PushArgs {
     /// Ignore the local state and re-upload every cartridge from scratch
     #[arg(long)]
     full: bool,
+    /// Verify every file against the sandbox, not just whole cartridge folders (slower)
+    #[arg(long)]
+    deep: bool,
     /// List what would be uploaded without touching the sandbox
     #[arg(long)]
     dry_run: bool,
@@ -516,6 +520,7 @@ async fn push_command(mut config: Config, jobs: usize, args: &PushArgs) -> Resul
             true => guard::Overwrite::Always,
             false => guard::Overwrite::Ask,
         },
+        deep: args.deep,
     };
     if args.dry_run {
         push::push(&Ctx::new(config, jobs)?, options).await?;
@@ -585,7 +590,7 @@ async fn push_command(mut config: Config, jobs: usize, args: &PushArgs) -> Resul
 async fn hand_over(config: &Config, watcher: &lock::Owner, args: &PushArgs) -> Result<()> {
     let mut overwrite = args.overwrite;
     loop {
-        let request = handoff::submit_push(config, args.full, overwrite)?;
+        let request = handoff::submit_push(config, args.full, args.deep, overwrite)?;
         if args.no_wait {
             logging::info(format!(
                 "handed to {}, which uploads it",

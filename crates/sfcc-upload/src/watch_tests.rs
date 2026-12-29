@@ -215,6 +215,7 @@ async fn a_file_someone_else_wrote_since_is_neither_overwritten_nor_deleted() {
         dry_run: false,
         show_progress: false,
         overwrite: Overwrite::Never,
+        deep: false,
     };
     let stats = push(ctx, options).await.unwrap();
     assert_eq!((stats.uploaded, stats.deleted, stats.held.len()), (0, 0, 2));
@@ -289,6 +290,7 @@ async fn a_held_file_stays_held_through_a_later_synced_batch() {
     let overwrite = Request {
         id: "resolve".to_string(),
         full: false,
+        deep: false,
         overwrite: true,
         resolve: Vec::new(),
         keep: false,
@@ -352,6 +354,7 @@ async fn resolving_a_held_file_overwrites_just_it_or_keeps_the_sandbox_copy() {
     let overwrite_a = Request {
         id: "o".into(),
         full: false,
+        deep: false,
         overwrite: true,
         resolve: vec!["app_x/cartridge/a.js".into()],
         keep: false,
@@ -374,6 +377,7 @@ async fn resolving_a_held_file_overwrites_just_it_or_keeps_the_sandbox_copy() {
     let keep_b = Request {
         id: "k".into(),
         full: false,
+        deep: false,
         overwrite: false,
         resolve: vec!["app_x/cartridge/b.js".into()],
         keep: true,
@@ -435,6 +439,7 @@ fn handed(full: bool) -> Request {
     Request {
         id: "test".to_string(),
         full,
+        deep: false,
         overwrite: false,
         resolve: Vec::new(),
         keep: false,
