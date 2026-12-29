@@ -50,6 +50,8 @@ pub struct PushOptions {
     pub dry_run: bool,
     pub show_progress: bool,
     pub overwrite: Overwrite,
+    /// Verify every file against the sandbox, not just whole cartridge folders.
+    pub deep: bool,
 }
 
 #[derive(Debug, Default)]
@@ -79,6 +81,14 @@ pub async fn push_with(ctx: &Ctx, manifest: &mut Manifest, options: PushOptions)
         };
     }
     let files = scan(&ctx.config, &ctx.ignore)?;
+
+    // Before the delta, reconcile against the sandbox so a code version that quietly lost files
+    // is not read as "already up to date". A full push resends everything anyway, and a dry run
+    // stays offline. Reconciling needs the sandbox, so make sure it answers first.
+    if !options.full && !options.dry_run {
+        ensure_ready(ctx).await?;
+        reconcile(ctx, &files, manifest, options.deep).await;
+    }
 
     let mut changed = select_changed(&files, manifest);
     let mut removed = if options.full {
@@ -117,17 +127,10 @@ pub async fn push_with(ctx: &Ctx, manifest: &mut Manifest, options: PushOptions)
         });
     }
 
-    match ctx.dav.availability().await {
-        Availability::Ready => {}
-        Availability::Unavailable(reason) => {
-            if let Some(why) = crate::sandbox::not_running(&ctx.config).await {
-                bail!("sandbox unavailable ({reason}) - {why}");
-            }
-            ctx.dav.wait_until_ready(Some(PATIENCE)).await?;
-        }
-        _ => ctx.dav.wait_until_ready(Some(PATIENCE)).await?,
+    // A non-full push already made the sandbox ready before reconciling; a full one did not.
+    if options.full {
+        ensure_ready(ctx).await?;
     }
-    ctx.dav.mkcol(ctx.dav.base_url()).await?;
 
     let mut held = Vec::new();
     if !options.full {
@@ -484,6 +487,36 @@ async fn clear_remote_cartridges(ctx: &Ctx) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Waits for the sandbox to answer, creating the code version when it is missing, and bails with
+/// a plain-language reason when it is not running. Shared by the full and non-full push paths.
+async fn ensure_ready(ctx: &Ctx) -> Result<()> {
+    match ctx.dav.availability().await {
+        Availability::Ready => {}
+        Availability::Unavailable(reason) => {
+            if let Some(why) = crate::sandbox::not_running(&ctx.config).await {
+                bail!("sandbox unavailable ({reason}) - {why}");
+            }
+            ctx.dav.wait_until_ready(Some(PATIENCE)).await?;
+        }
+        _ => ctx.dav.wait_until_ready(Some(PATIENCE)).await?,
+    }
+    ctx.dav.mkcol(ctx.dav.base_url()).await
+}
+
+/// Forgets the manifest entries the sandbox no longer backs, so the delta re-queues them. Best
+/// effort: a sandbox it cannot read leaves the local state untouched rather than failing the push.
+async fn reconcile(ctx: &Ctx, files: &[LocalFile], manifest: &mut Manifest, deep: bool) {
+    match crate::reconcile::against_sandbox(ctx, files, manifest, deep).await {
+        Ok(0) => {}
+        Ok(count) => logging::info(format!(
+            "{count} file(s) missing or changed on the sandbox - re-uploading"
+        )),
+        Err(error) => logging::warn(format!(
+            "could not verify the sandbox, using local state: {error:#}"
+        )),
+    }
 }
 
 fn build_progress(total: usize, enabled: bool) -> Option<ProgressBar> {

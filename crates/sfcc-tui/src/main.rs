@@ -61,6 +61,11 @@ impl Watcher {
         self.process && !self.running()
     }
 
+    /// No live process and no fresh heartbeat: the watcher is down and nothing is being uploaded.
+    fn stopped(&self) -> bool {
+        !self.running() && !self.stalled()
+    }
+
     /// The watcher's probe while it runs, ODS otherwise.
     fn sandbox_down(&self) -> Option<String> {
         if self.running() {
@@ -75,12 +80,13 @@ impl Watcher {
         let (state, colour) = match (self.running(), self.status.state) {
             _ if self.stalled() => ("stalled", Color::Red),
             (true, _) if down => ("waiting", Color::Red),
-            (false, _) => ("stopped", Color::DarkGray),
+            // Red, not grey: a stopped watcher means saves are silently not reaching the sandbox.
+            (false, _) => ("stopped", Color::Red),
             (true, upload::State::Synced) => ("synced", Color::Green),
             (true, upload::State::Uploading) => ("uploading", Color::Yellow),
             (true, upload::State::Failed) => ("failed", Color::Red),
             (true, upload::State::Held) => ("held", Color::Magenta),
-            (true, upload::State::Stopped) => ("stopped", Color::DarkGray),
+            (true, upload::State::Stopped) => ("stopped", Color::Red),
         };
         match down {
             true => (format!("{state} (SB down)"), Color::Red),
@@ -1127,12 +1133,22 @@ fn draw(frame: &mut Frame, app: &mut App) {
 
     frame.render_widget(Paragraph::new(help_lines(app, keys.width)), keys);
 
+    // Above any transient notice: a stopped watcher is not uploading and must never pass for a working one.
+    let stopped = app
+        .current()
+        .filter(|watcher| watcher.stopped())
+        .map(|_| "watcher stopped - saves are NOT uploading; press s to start".to_string());
     // Why the sandbox's state is unknown, while no action has anything to say.
     let unknown = app
         .current()
         .and_then(|watcher| watcher.sandbox.as_ref()?.detail.clone())
         .map(|detail| format!("ODS: {detail}"));
-    if let Some(text) = app.notice.clone().or(unknown) {
+    if let Some(text) = stopped {
+        frame.render_widget(
+            Paragraph::new(text).style(Style::new().fg(Color::Red).add_modifier(Modifier::BOLD)),
+            notice,
+        );
+    } else if let Some(text) = app.notice.clone().or(unknown) {
         frame.render_widget(
             Paragraph::new(text).style(Style::new().fg(Color::Yellow)),
             notice,
@@ -2105,6 +2121,21 @@ mod tests {
         };
         app.selected.select(Some(0));
         assert_eq!(app.label(Action::StartWatcher).as_deref(), Some("restart"));
+    }
+
+    #[test]
+    fn a_stopped_watcher_is_flagged_in_red_not_dimmed() {
+        let mut down = watcher_on(None, None);
+        (down.heartbeat, down.process) = (None, false);
+        assert!(down.stopped());
+        assert_eq!(down.state(), ("stopped".to_string(), Color::Red));
+
+        let mut hung = watcher_on(None, None);
+        (hung.heartbeat, hung.process) = (Some(5352), true);
+        assert!(!hung.stopped(), "a live-but-stalled watcher is not stopped");
+
+        let live = watcher_on(None, None);
+        assert!(!live.stopped(), "a beating watcher is not stopped");
     }
 
     #[test]

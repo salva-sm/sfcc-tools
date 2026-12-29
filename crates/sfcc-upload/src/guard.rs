@@ -196,9 +196,12 @@ pub async fn remember(ctx: &Ctx, manifest: &mut Manifest, paths: &[String]) {
     }
 }
 
-type Listings = BTreeMap<String, Vec<DavEntry>>;
+pub(crate) type Listings = BTreeMap<String, Vec<DavEntry>>;
 
-async fn list_parents<'a>(ctx: &Ctx, paths: impl Iterator<Item = &'a str>) -> Result<Listings> {
+pub(crate) async fn list_parents<'a>(
+    ctx: &Ctx,
+    paths: impl Iterator<Item = &'a str>,
+) -> Result<Listings> {
     let folders: BTreeSet<&str> = paths.map(parent).collect();
     let listed: Vec<(String, Result<Vec<DavEntry>>)> = stream::iter(folders)
         .map(|folder| async move {
@@ -218,7 +221,7 @@ fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
 }
 
-fn remote_of<'a>(listings: &'a Listings, path: &str) -> Option<&'a DavEntry> {
+pub(crate) fn remote_of<'a>(listings: &'a Listings, path: &str) -> Option<&'a DavEntry> {
     let (folder, name) = path.rsplit_once('/')?;
     listings
         .get(folder)?
