@@ -157,6 +157,7 @@ async fn confirmed_conflicts(ctx: &Ctx, suspect: Vec<Suspect>) -> Result<Vec<Con
         .map(|(suspect, _)| Conflict {
             path: suspect.path,
             sandbox_at: modified_seconds(&suspect.modified),
+            reason: None,
         })
         .collect())
 }

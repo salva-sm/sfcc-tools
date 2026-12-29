@@ -122,15 +122,19 @@ pub mod upload {
         Stopped,
     }
 
-    /// A file left as the sandbox has it because another writer changed it since this checkout
-    /// last sent it. WebDAV names no author, so the fact we can show is when the sandbox copy
-    /// was last written.
+    /// A file left unsynced and shown for the user to resolve: either another writer changed it
+    /// since this checkout last sent it (`reason` None - WebDAV names no author, so all we can show
+    /// is when the sandbox copy was last written), or the sandbox refused the upload (`reason` set,
+    /// e.g. a WAF HTTP 403).
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Conflict {
         pub path: String,
         /// When the sandbox copy was last written (epoch seconds), from WebDAV; None if unknown.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub sandbox_at: Option<i64>,
+        /// Why it was left, when it is not another writer's change (e.g. "sandbox refused it: HTTP 403").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub reason: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

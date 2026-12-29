@@ -136,6 +136,68 @@ fn held_paths(status: &Status) -> Vec<&str> {
 }
 
 #[tokio::test]
+async fn a_file_the_sandbox_refuses_is_set_aside_without_stalling_the_rest() {
+    let server = MockDav::start().await;
+    let checkout = Checkout::new("refused", &server);
+    let ctx = &checkout.ctx;
+    let mut manifest = Manifest::load(&ctx.manifest_path);
+    let mut retry = None;
+    let mut held = Held::default();
+
+    server.refuse("Cartridges/version1/app_x/cartridge/bad.isml");
+    let mut pending = BTreeSet::from([
+        checkout.save("app_x/cartridge/good.js", "ok"),
+        checkout.save("app_x/cartridge/bad.isml", "<link onload=\"x\">"),
+    ]);
+    attempt(ctx, &mut manifest, &mut pending, &mut held, &mut retry).await;
+
+    assert_eq!(
+        on_server(&server, "Cartridges/version1/app_x/cartridge/good.js").as_deref(),
+        Some("ok")
+    );
+    assert!(on_server(&server, "Cartridges/version1/app_x/cartridge/bad.isml").is_none());
+    assert!(pending.is_empty(), "not re-queued");
+    assert!(
+        retry.is_none(),
+        "a refusal is not a transient failure - no backoff"
+    );
+    let status = checkout.status();
+    assert_eq!(status.state, State::Held);
+    assert_eq!(held_paths(&status), vec!["app_x/cartridge/bad.isml"]);
+    assert!(
+        status.held[0]
+            .reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("403"))
+    );
+}
+
+#[tokio::test]
+async fn a_refused_file_retries_once_on_a_later_save_without_flapping() {
+    let server = MockDav::start().await;
+    let checkout = Checkout::new("refused-retry", &server);
+    let ctx = &checkout.ctx;
+    let mut manifest = Manifest::load(&ctx.manifest_path);
+    let mut retry = None;
+    let mut held = Held::default();
+
+    server.refuse("Cartridges/version1/app_x/cartridge/bad.isml");
+    let mut pending = BTreeSet::from([checkout.save("app_x/cartridge/bad.isml", "one")]);
+    attempt(ctx, &mut manifest, &mut pending, &mut held, &mut retry).await;
+    assert_eq!(checkout.status().state, State::Held);
+
+    // The sandbox stops refusing; saving again retries it, and it goes up.
+    server.allow("Cartridges/version1/app_x/cartridge/bad.isml");
+    pending.insert(checkout.save("app_x/cartridge/bad.isml", "two"));
+    attempt(ctx, &mut manifest, &mut pending, &mut held, &mut retry).await;
+    assert_eq!(
+        on_server(&server, "Cartridges/version1/app_x/cartridge/bad.isml").as_deref(),
+        Some("two")
+    );
+    assert_eq!(checkout.status().state, State::Synced);
+}
+
+#[tokio::test]
 async fn a_file_someone_else_wrote_since_is_neither_overwritten_nor_deleted() {
     let server = MockDav::start().await;
     let checkout = Checkout::new("overwritten", &server);

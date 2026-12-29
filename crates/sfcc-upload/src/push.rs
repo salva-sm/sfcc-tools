@@ -2,7 +2,7 @@ use crate::guard::{self, Overwrite};
 use crate::logging::{self, Change};
 use crate::manifest::{Entry, Manifest, hash_file, manifest_path};
 use crate::scan::{Ignore, LocalFile, cartridge_directories, scan};
-use crate::webdav::{Availability, Dav, Ready};
+use crate::webdav::{Availability, Dav, Ready, Rejected};
 use anyhow::{Context, Result, bail};
 use futures::stream::{self, StreamExt};
 use indicatif::{ProgressBar, ProgressStyle};
@@ -153,18 +153,22 @@ pub async fn push_with(ctx: &Ctx, manifest: &mut Manifest, options: PushOptions)
         bar.finish_and_clear();
     }
 
-    let (recorded, failure) = match outcome {
-        Ok(recorded) => (recorded, None),
-        Err(error) => (Vec::new(), Some(error)),
+    let (uploaded_files, failure) = match outcome {
+        Ok(uploaded) => (uploaded, None),
+        Err(error) => (Uploaded::default(), Some(error)),
     };
-    let uploaded = recorded.len();
-    let mut sent: Vec<String> = recorded
+    let uploaded = uploaded_files.recorded.len();
+    let mut sent: Vec<String> = uploaded_files
+        .recorded
         .iter()
         .map(|(relative, _)| relative.clone())
         .collect();
-    for (relative, entry) in recorded {
+    for (relative, entry) in uploaded_files.recorded {
         manifest.record(relative, entry);
     }
+    // Files the sandbox refused for good are left for the user, shown like a conflict - never
+    // recorded, so a later save retries them.
+    held.extend(uploaded_files.rejected.iter().map(set_aside));
     if !options.full {
         guard::remember(ctx, manifest, &sent).await;
     }
@@ -244,13 +248,21 @@ pub fn select_removed(files: &[LocalFile], manifest: &Manifest) -> Vec<String> {
         .collect()
 }
 
+/// The outcome of an upload: what went up, and what the sandbox refused for good (4xx). A rejected
+/// file is not an error - the caller sets it aside rather than queueing it forever.
+#[derive(Default)]
+pub struct Uploaded {
+    pub recorded: Vec<(String, Entry)>,
+    pub rejected: Vec<Rejected>,
+}
+
 pub async fn upload_files(
     ctx: &Ctx,
     files: Vec<LocalFile>,
     progress: Option<&ProgressBar>,
-) -> Result<Vec<(String, Entry)>> {
+) -> Result<Uploaded> {
     if files.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Uploaded::default());
     }
 
     let total_bytes: u64 = files.iter().map(|file| file.size).sum();
@@ -258,6 +270,8 @@ pub async fn upload_files(
         return upload_individually(ctx, files, progress).await;
     }
 
+    // The zip path sends binary the sandbox's content filters do not inspect, so it has no
+    // per-file rejections - only whole-chunk transport failures.
     let chunks = split_into_chunks(files);
     let results = stream::iter(chunks.into_iter().enumerate())
         .map(|(index, chunk)| async move { upload_chunk(ctx, chunk, index).await })
@@ -283,9 +297,32 @@ pub async fn upload_files(
         Some(error) if recorded.is_empty() => Err(error),
         Some(error) => {
             logging::error(format!("{error:#}"));
-            Ok(recorded)
+            Ok(Uploaded {
+                recorded,
+                rejected: Vec::new(),
+            })
         }
-        None => Ok(recorded),
+        None => Ok(Uploaded {
+            recorded,
+            rejected: Vec::new(),
+        }),
+    }
+}
+
+/// The 4xx rejection inside an error, if that is why an upload failed.
+fn rejection(error: &anyhow::Error) -> Option<&Rejected> {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<Rejected>())
+}
+
+/// A refused file as a conflict the TUI shows, its reason set so it reads as a rejection, not
+/// another writer's change.
+pub(crate) fn set_aside(reject: &Rejected) -> Conflict {
+    Conflict {
+        path: reject.path.clone(),
+        sandbox_at: None,
+        reason: Some(format!("sandbox refused it: HTTP {}", reject.status)),
     }
 }
 
@@ -344,9 +381,11 @@ async fn upload_individually(
     ctx: &Ctx,
     files: Vec<LocalFile>,
     progress: Option<&ProgressBar>,
-) -> Result<Vec<(String, Entry)>> {
-    // One file the sandbox refuses (a `.bak` gets 403) must not hold back the rest.
+) -> Result<Uploaded> {
+    // One file the sandbox refuses (a `.bak` gets 403) must not hold back the rest - a 4xx is set
+    // aside as rejected; a transient error still fails the batch so it is retried.
     let mut recorded = Vec::new();
+    let mut rejected = Vec::new();
     let mut failure = None;
     for file in files {
         match upload_one(ctx, &file).await {
@@ -359,7 +398,13 @@ async fn upload_individually(
                     ..Entry::default()
                 },
             )),
-            Err(error) => failure = Some(error),
+            Err(error) => match rejection(&error) {
+                Some(reject) => {
+                    logging::warn(format!("{reject} - left for you, it will retry on save"));
+                    rejected.push(reject.clone());
+                }
+                None => failure = Some(error),
+            },
         }
         if let Some(bar) = progress {
             bar.inc(1);
@@ -367,12 +412,12 @@ async fn upload_individually(
     }
 
     match failure {
-        Some(error) if recorded.is_empty() => Err(error),
+        Some(error) if recorded.is_empty() && rejected.is_empty() => Err(error),
         Some(error) => {
             logging::error(format!("{error:#}"));
-            Ok(recorded)
+            Ok(Uploaded { recorded, rejected })
         }
-        None => Ok(recorded),
+        None => Ok(Uploaded { recorded, rejected }),
     }
 }
 

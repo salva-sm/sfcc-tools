@@ -372,9 +372,9 @@ async fn overwrite_paths(
             None => removals.push(path.clone()),
         }
     }
-    let sent = transfer(ctx, manifest, Work { upserts, removals }).await?;
+    let transferred = transfer(ctx, manifest, Work { upserts, removals }).await?;
     manifest.save(&ctx.manifest_path)?;
-    Ok(sent)
+    Ok(transferred.sent)
 }
 
 /// A push scans the whole checkout, so it takes the queued saves along.
@@ -490,11 +490,25 @@ fn report(ctx: &Ctx, held: &mut Held, sent: &[String], found: &[Conflict]) {
 /// Not a failure and not retried: the rest of the batch went up, and waiting will not make
 /// another writer's change ours. Closes the problem-matcher cycle as synced so no error lingers.
 fn hold(ctx: &Ctx, open: &[Conflict]) {
-    let detail = format!(
-        "{}, left as they are - {}",
-        guard::by_another_writer(open.len()),
-        guard::OVERWRITE_HINT
-    );
+    // A rejection (`reason` set) is not another writer's change and `--overwrite` will not fix it,
+    // so it gets its own line.
+    let (refused, conflicts): (Vec<&Conflict>, Vec<&Conflict>) =
+        open.iter().partition(|conflict| conflict.reason.is_some());
+    let mut parts = Vec::new();
+    if !conflicts.is_empty() {
+        parts.push(format!(
+            "{}, left as they are - {}",
+            guard::by_another_writer(conflicts.len()),
+            guard::OVERWRITE_HINT
+        ));
+    }
+    if !refused.is_empty() {
+        parts.push(format!(
+            "{} file(s) the sandbox refused - left for you, they retry when you save them again",
+            refused.len()
+        ));
+    }
+    let detail = parts.join("; ");
     logging::warn(&detail);
     problems::synced();
     sync_status::publish_held(&ctx.config, open.to_vec(), detail);
@@ -630,12 +644,24 @@ async fn synchronize(
     let outcome = transfer(ctx, manifest, work).await;
     // Saved on failure too, so forgotten files stay forgotten if the watcher stops now.
     manifest.save(&ctx.manifest_path)?;
-    outcome.map(|sent| Synced { sent, held })
+    outcome.map(|transferred| Synced {
+        sent: transferred.sent,
+        held: held.into_iter().chain(transferred.rejected).collect(),
+    })
 }
 
-/// What did reach the sandbox is recorded even on error, so a resend sends only the rest.
-async fn transfer(ctx: &Ctx, manifest: &mut Manifest, work: Work) -> Result<Vec<String>> {
+struct Transferred {
+    sent: Vec<String>,
+    /// Files the sandbox refused for good (4xx): set aside, not retried, shown like a conflict.
+    rejected: Vec<Conflict>,
+}
+
+/// What did reach the sandbox is recorded even on error, so a resend sends only the rest. A file
+/// the sandbox refuses for good is set aside - it does not count as a failure, so it does not put
+/// the whole batch into retry.
+async fn transfer(ctx: &Ctx, manifest: &mut Manifest, work: Work) -> Result<Transferred> {
     let mut sent = Vec::new();
+    let mut rejected = Vec::new();
     let mut failed = 0;
 
     if !work.removals.is_empty() {
@@ -654,24 +680,26 @@ async fn transfer(ctx: &Ctx, manifest: &mut Manifest, work: Work) -> Result<Vec<
     if !work.upserts.is_empty() {
         let wanted = work.upserts.len();
         forget_files(manifest, &work.upserts);
-        let recorded = upload_files(ctx, work.upserts, None).await?;
-        failed += wanted - recorded.len();
-        let names: Vec<String> = recorded
+        let uploaded = upload_files(ctx, work.upserts, None).await?;
+        failed += wanted - uploaded.recorded.len() - uploaded.rejected.len();
+        let names: Vec<String> = uploaded
+            .recorded
             .iter()
             .map(|(relative, _)| relative.clone())
             .collect();
-        for (relative, entry) in recorded {
+        for (relative, entry) in uploaded.recorded {
             manifest.record(relative, entry);
         }
         logging::changes(Change::Uploaded, &names);
         guard::remember(ctx, manifest, &names).await;
         sent.extend(names);
+        rejected.extend(uploaded.rejected.iter().map(crate::push::set_aside));
     }
 
     if failed > 0 {
         bail!("{failed} change(s) did not reach the sandbox");
     }
-    Ok(sent)
+    Ok(Transferred { sent, rejected })
 }
 
 async fn refresh_browser(browser: Option<&Browser>, sent: &[String]) {

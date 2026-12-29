@@ -18,6 +18,23 @@ pub enum Availability {
     Unavailable(String),
 }
 
+/// A PUT the sandbox refused for good (a client error - WAF, permission, size): retrying the same
+/// bytes will not help, so the caller sets the file aside rather than queueing it forever. 408 and
+/// 429 are excluded as transient. Callers recover it with `err.chain().find_map(<_>::downcast_ref)`.
+#[derive(Debug, Clone)]
+pub struct Rejected {
+    pub path: String,
+    pub status: StatusCode,
+}
+
+impl std::fmt::Display for Rejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PUT {} failed with HTTP {}", self.path, self.status)
+    }
+}
+
+impl std::error::Error for Rejected {}
+
 #[derive(Debug, Clone)]
 pub struct DavEntry {
     pub name: String,
@@ -142,6 +159,16 @@ impl Dav {
         let status = response.status();
         if status.is_success() {
             return Ok(());
+        }
+        if status.is_client_error()
+            && status != StatusCode::REQUEST_TIMEOUT
+            && status != StatusCode::TOO_MANY_REQUESTS
+        {
+            return Err(Rejected {
+                path: relative_path.to_string(),
+                status,
+            }
+            .into());
         }
         bail!("PUT {relative_path} failed with HTTP {status}")
     }
