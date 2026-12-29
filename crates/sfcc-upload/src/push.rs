@@ -27,6 +27,8 @@ pub struct Ctx {
     pub ignore: Ignore,
     pub manifest_path: PathBuf,
     pub jobs: usize,
+    /// Set only by the watcher, to reload storefront tabs after an upload.
+    pub browser: Option<crate::reload::Browser>,
 }
 
 impl Ctx {
@@ -40,6 +42,7 @@ impl Ctx {
             ignore,
             manifest_path,
             jobs,
+            browser: None,
         })
     }
 }
