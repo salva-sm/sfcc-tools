@@ -14,7 +14,7 @@ use actions::{Action, SHOWN};
 use anyhow::Result;
 use ratatui::Frame;
 use ratatui::backend::TestBackend;
-use ratatui::crossterm::event::{self, Event, KeyEventKind};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -259,6 +259,10 @@ struct App {
     armed: Option<Action>,
     /// Which held file the conflicts panel points at, for overwrite or keep.
     conflict_cursor: usize,
+    /// A watcher runs for the directory the TUI was opened in: quitting offers to stop it.
+    cwd_watcher: bool,
+    /// Quit was asked once and is waiting for the key that confirms stopping the watcher.
+    quitting: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -404,6 +408,17 @@ impl App {
     fn notify(&mut self, text: String) {
         self.notice = Some(text);
         self.notice_at = now_seconds();
+    }
+
+    /// Asked to quit: with a watcher for this directory, arm the confirmation and stay; otherwise
+    /// leave at once. Returns whether to leave now.
+    fn request_quit(&mut self) -> bool {
+        if !self.cwd_watcher {
+            return true;
+        }
+        self.quitting = true;
+        self.notify("stop the watcher and quit? press q again; any other key stays".to_string());
+        false
     }
 
     /// Drop a notice once it has had its say, so "starting…" does not outlive the
@@ -970,11 +985,31 @@ fn main() -> Result<()> {
     }
 
     app.live = true;
+    start_cwd_watcher(&mut app);
     app.refresh();
     let mut terminal = ratatui::init();
     let outcome = run(&mut terminal, &mut app);
     ratatui::restore();
     outcome
+}
+
+/// Start the watcher for the directory the TUI was opened in, or reuse the one already running
+/// there: `sfcc-upload start` resolves the dw.json and refuses to start a second. Quitting then
+/// offers to stop it.
+fn start_cwd_watcher(app: &mut App) {
+    let Ok(dir) = std::env::current_dir() else {
+        return;
+    };
+    let said = last_line("sfcc-upload", &owned(&["start", "--reload"]), &dir);
+    app.cwd_watcher = said.contains("running");
+    app.notify(said);
+}
+
+/// Stop the watcher for the directory the TUI was opened in, on the way out.
+fn stop_cwd_watcher() {
+    if let Ok(dir) = std::env::current_dir() {
+        let _ = last_line("sfcc-upload", &owned(&["stop"]), &dir);
+    }
 }
 
 fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
@@ -990,8 +1025,19 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
         if key.kind != KeyEventKind::Press {
             continue;
         }
+        // The quit asked once waits here for its answer: `q` stops the watcher and leaves, anything
+        // else stays.
+        if std::mem::take(&mut app.quitting) {
+            if key.code == KeyCode::Char('q') {
+                stop_cwd_watcher();
+                return Ok(());
+            }
+            app.notify("still watching - the watcher keeps running".to_string());
+            continue;
+        }
         let page = terminal.size()?.height as isize / 2;
         let command = match Action::of(key.code, key.modifiers) {
+            Some(Action::Quit) if !app.request_quit() => None,
             Some(Action::Quit) => return Ok(()),
             Some(action) => app.perform(action, page),
             None => {
@@ -2137,6 +2183,21 @@ mod tests {
 
         let live = watcher_on(None, None);
         assert!(!live.stopped(), "a beating watcher is not stopped");
+    }
+
+    #[test]
+    fn quitting_arms_only_when_a_cwd_watcher_runs() {
+        let mut app = App::default();
+        assert!(app.request_quit(), "no cwd watcher - quit leaves at once");
+        assert!(!app.quitting);
+
+        app.cwd_watcher = true;
+        assert!(
+            !app.request_quit(),
+            "a cwd watcher - first quit arms, does not leave"
+        );
+        assert!(app.quitting);
+        assert!(app.notice.unwrap().contains("stop the watcher"));
     }
 
     #[test]
