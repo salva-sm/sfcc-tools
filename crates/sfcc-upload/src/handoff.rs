@@ -182,6 +182,7 @@ mod tests {
             held: vec![Conflict {
                 path: "app/cartridge/a.js".into(),
                 sandbox_at: None,
+                reason: None,
             }],
         };
         answer(&config, &request, &done);

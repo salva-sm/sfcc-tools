@@ -21,6 +21,8 @@ struct Tree {
     requests: Vec<String>,
     /// 503 to everything, the way a stopped sandbox answers.
     down: bool,
+    /// Paths whose PUT gets a 403, the way a WAF refuses some content.
+    refused: std::collections::BTreeSet<String>,
 }
 
 /// Stops when the test's runtime does.
@@ -93,6 +95,16 @@ impl MockDav {
         self.tree.lock().unwrap().down = down;
     }
 
+    /// Make the sandbox refuse a PUT to this path with 403, the way a WAF refuses some content.
+    pub fn refuse(&self, path: &str) {
+        self.tree.lock().unwrap().refused.insert(path.to_string());
+    }
+
+    /// Stop refusing a path.
+    pub fn allow(&self, path: &str) {
+        self.tree.lock().unwrap().refused.remove(path);
+    }
+
     pub fn file(&self, path: &str) -> Option<Vec<u8>> {
         self.tree.lock().unwrap().files.get(path).cloned()
     }
@@ -157,6 +169,9 @@ async fn answer(mut stream: TcpStream, tree: &Mutex<Tree>) -> std::io::Result<()
         match (header("authorization").is_some(), method.as_str()) {
             _ if tree.down => ("503 Service Unavailable", String::new(), Vec::new()),
             (false, _) => ("401 Unauthorized", String::new(), Vec::new()),
+            (true, "PUT") if tree.refused.contains(&path) => {
+                ("403 Forbidden", String::new(), Vec::new())
+            }
             (true, "PUT") => {
                 tree.write(&path, body);
                 ("201 Created", String::new(), Vec::new())

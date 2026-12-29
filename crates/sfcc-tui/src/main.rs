@@ -840,9 +840,10 @@ impl App {
         held.iter()
             .enumerate()
             .map(|(at, conflict)| {
-                let when = match conflict.sandbox_at {
-                    Some(seconds) => format!("sandbox changed {}", ago(seconds)),
-                    None => "sandbox changed, time unknown".to_string(),
+                let when = match (&conflict.reason, conflict.sandbox_at) {
+                    (Some(reason), _) => reason.clone(),
+                    (None, Some(seconds)) => format!("sandbox changed {}", ago(seconds)),
+                    (None, None) => "sandbox changed, time unknown".to_string(),
                 };
                 let cursor = if at == self.conflict_cursor {
                     "▸ "
@@ -1941,10 +1942,12 @@ mod tests {
             upload::Conflict {
                 path: "app_x/cartridge/order.js".into(),
                 sandbox_at: Some(now_seconds() - 240),
+                reason: None,
             },
             upload::Conflict {
                 path: "app_x/cartridge/home.isml".into(),
                 sandbox_at: None,
+                reason: None,
             },
         ];
         let mut app = App {
@@ -1999,6 +2002,7 @@ mod tests {
         watcher.status.held = vec![upload::Conflict {
             path: "app_x/cartridge/a.js".into(),
             sandbox_at: None,
+            reason: None,
         }];
         let mut app = App {
             watchers: vec![watcher],
