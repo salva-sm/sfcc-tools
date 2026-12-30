@@ -752,6 +752,14 @@ async fn list_remote(config: Config, jobs: usize, path: Option<String>) -> Resul
 }
 
 fn start_detached(config: &Config, spawn: daemon::SpawnArgs) -> Result<()> {
+    // Starting where a watcher already runs is a reuse, not an error: the TUI leans on this to
+    // adopt the watcher of the directory it opens in, and a second start should be a no-op.
+    if let Some(pid) = daemon::running_pid(config) {
+        logging::ok(format!(
+            "watcher already running in the background (pid {pid}) - reusing it"
+        ));
+        return Ok(());
+    }
     // A detached watcher that cannot have the lock would only say so in its log.
     if let lock::Taken::By(Some(owner)) = lock::try_take(config, lock::Kind::Watcher)? {
         bail!(
