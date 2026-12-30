@@ -1,6 +1,8 @@
 use anyhow::{Context, Result};
 use futures::{SinkExt, StreamExt};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::task::JoinHandle;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -10,10 +12,13 @@ const RELOAD_COMMAND: &str = r#"{"id":1,"method":"Page.reload","params":{"ignore
 const STEP_TIMEOUT: Duration = Duration::from_secs(5);
 const BROWSER_EXTENSIONS: [&str; 3] = [".isml", ".css", ".js"];
 
+#[derive(Clone)]
 pub struct Browser {
     client: reqwest::Client,
     port: u16,
     host: String,
+    /// The reload still in flight, so the next one can cancel it before it starts.
+    inflight: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
 
 impl Browser {
@@ -22,7 +27,29 @@ impl Browser {
             .timeout(Duration::from_secs(5))
             .build()
             .context("cannot build the DevTools client")?;
-        Ok(Browser { client, port, host })
+        Ok(Browser {
+            client,
+            port,
+            host,
+            inflight: Arc::new(Mutex::new(None)),
+        })
+    }
+
+    /// Reload, superseding any reload still in flight: a fresh save aborts the previous one, so a
+    /// burst of saves collapses to a single reload of the latest instead of a backlog of them.
+    pub fn reload_soon(&self) {
+        let mut slot = self.inflight.lock().unwrap();
+        if let Some(previous) = slot.take() {
+            previous.abort();
+        }
+        let browser = self.clone();
+        *slot = Some(tokio::spawn(async move {
+            match browser.reload_storefront().await {
+                Ok(0) => crate::logging::warn("no storefront tab open to reload"),
+                Ok(tabs) => crate::logging::info(format!("reloaded {tabs} tab(s)")),
+                Err(error) => crate::logging::warn(format!("{error:#}")),
+            }
+        }));
     }
 
     pub async fn reload_storefront(&self) -> Result<usize> {

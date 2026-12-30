@@ -32,6 +32,8 @@ const STREAM_LINES: usize = 2000;
 const NOTICE_SECONDS: i64 = 8;
 /// Columns the left/right arrows move the panel by.
 const HSTEP: isize = 8;
+/// The DevTools port the watcher reloads through (its `--reload` default) and the browser opens on.
+const DEVTOOLS_PORT: u16 = 9222;
 /// Where a sandbox-log record's body starts, past `sfcc-upload`'s `[stamp] label`
 /// column (its `tail.rs` PREFIX_WIDTH); continuation lines are blank up to here.
 const LOG_BODY_AT: usize = 24;
@@ -505,6 +507,7 @@ impl App {
             Action::StopWatcher => watcher
                 .filter(|it| it.running())
                 .map(|_| "stop".to_string()),
+            Action::Browser => text(selected, "browser"),
             Action::Errors => text(selected, "errors"),
             Action::RawLog => text(selected, if self.raw { "clean" } else { "raw" }),
             Action::Reveal => text(
@@ -619,6 +622,11 @@ impl App {
                 self.quietly(&["sfcc-upload", "start", "--reload"]);
             }
             Action::StopWatcher => self.quietly(&["sfcc-upload", "stop"]),
+            Action::Browser => {
+                if let Some(host) = self.current().map(|it| it.status.hostname.clone()) {
+                    self.open_browser(&host);
+                }
+            }
             Action::Errors => return Some(&["log-diff", "list", "--pending"]),
             Action::RawLog => {
                 self.raw = !self.raw;
@@ -890,13 +898,99 @@ impl App {
         let said = last_line(program, &arguments, &watcher.checkout());
         self.notify(said);
     }
+
+    /// Open a Chromium browser with the DevTools bridge the watcher reloads through, on the host
+    /// this watcher uploads to. A dedicated, persistent profile: the port only opens on a fresh
+    /// instance, so sharing the everyday profile would keep it shut if the browser were already
+    /// running - and keeping the profile means a storefront login survives between runs.
+    fn open_browser(&mut self, host: &str) {
+        let Some(browser) = chromium_browser() else {
+            self.notify("no Brave, Chrome or Edge found - set SFCC_BROWSER to one".to_string());
+            return;
+        };
+        let profile = state::uploader_dir().join("browser-devtools");
+        let url = format!("https://{host}/");
+        let started = Command::new(&browser)
+            .arg(format!("--remote-debugging-port={DEVTOOLS_PORT}"))
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .arg(&url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        match started {
+            Ok(_) => self.notify(format!("opened {url} - reloads land on :{DEVTOOLS_PORT}")),
+            Err(error) => self.notify(format!("cannot open the browser: {error}")),
+        }
+    }
+}
+
+/// Brave first, then Chrome, then Edge - all Chromium, all speak the DevTools protocol the reload
+/// uses. `SFCC_BROWSER` overrides the search with a full path to any of them.
+fn chromium_browser() -> Option<PathBuf> {
+    if let Some(configured) = std::env::var_os("SFCC_BROWSER") {
+        let path = PathBuf::from(configured);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    browser_candidates().into_iter().find(|path| path.exists())
+}
+
+#[cfg(windows)]
+fn browser_candidates() -> Vec<PathBuf> {
+    let relatives = [
+        r"BraveSoftware\Brave-Browser\Application\brave.exe",
+        r"Google\Chrome\Application\chrome.exe",
+        r"Microsoft\Edge\Application\msedge.exe",
+    ];
+    let roots = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
+    relatives
+        .iter()
+        .flat_map(|relative| {
+            roots
+                .iter()
+                .filter_map(move |root| std::env::var_os(root).map(|base| (base, relative)))
+        })
+        .map(|(base, relative)| PathBuf::from(base).join(relative))
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn browser_candidates() -> Vec<PathBuf> {
+    [
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect()
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn browser_candidates() -> Vec<PathBuf> {
+    [
+        "/usr/bin/brave-browser",
+        "/usr/bin/brave",
+        "/snap/bin/brave",
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/microsoft-edge",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect()
 }
 
 /// The panel an action belongs to: it is listed, and answers, only while that one is shown.
 /// Moving, focus and choosing a panel belong to none.
 fn home(action: Action) -> Option<View> {
     match action {
-        Action::Push | Action::StartWatcher | Action::StopWatcher => Some(View::Uploads),
+        Action::Push | Action::StartWatcher | Action::StopWatcher | Action::Browser => {
+            Some(View::Uploads)
+        }
         Action::WatchErrors | Action::Errors => Some(View::LogDiff),
         Action::RawLog | Action::Reveal => Some(View::SandboxLog),
         Action::PowerSandbox | Action::RestartSandbox => Some(View::SandboxStatus),

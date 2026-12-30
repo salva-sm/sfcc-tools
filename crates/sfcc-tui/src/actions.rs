@@ -29,6 +29,8 @@ pub enum Action {
     Push,
     StartWatcher,
     StopWatcher,
+    /// Open a browser with the DevTools bridge the watcher reloads through, on this watcher's host.
+    Browser,
     Errors,
     /// Switch the sandbox log between the raw record and the cleaned one.
     RawLog,
@@ -43,7 +45,7 @@ pub enum Action {
 /// Grouped as the help line shows them: the panels first, then what acts on the
 /// selected watcher. Paging and the second arrow of each pair have no place of
 /// their own.
-pub const SHOWN: [Action; 21] = [
+pub const SHOWN: [Action; 22] = [
     Action::Uploads,
     Action::SandboxLog,
     Action::LogDiff,
@@ -59,6 +61,7 @@ pub const SHOWN: [Action; 21] = [
     Action::Push,
     Action::StartWatcher,
     Action::StopWatcher,
+    Action::Browser,
     Action::Errors,
     Action::RawLog,
     Action::Reveal,
@@ -91,6 +94,7 @@ impl Action {
             KeyCode::Char('p') => Action::Push,
             KeyCode::Char('s') => Action::StartWatcher,
             KeyCode::Char('x') => Action::StopWatcher,
+            KeyCode::Char('b') => Action::Browser,
             KeyCode::Char('e') => Action::Errors,
             KeyCode::Char('r') => Action::RawLog,
             KeyCode::Enter => Action::Reveal,
@@ -120,6 +124,7 @@ impl Action {
             Action::Push => "p",
             Action::StartWatcher => "s",
             Action::StopWatcher => "x",
+            Action::Browser => "b",
             Action::Errors => "e",
             Action::RawLog => "r",
             Action::Reveal => "⏎",
@@ -152,6 +157,7 @@ mod tests {
             KeyCode::Char('p'),
             KeyCode::Char('s'),
             KeyCode::Char('x'),
+            KeyCode::Char('b'),
             KeyCode::Char('e'),
             KeyCode::Char('r'),
             KeyCode::Enter,

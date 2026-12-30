@@ -405,7 +405,7 @@ async fn catch_up(
                 logging::ok("sandbox is back - the queued changes are uploaded");
             }
             report(ctx, held, &stats.sent, &stats.held);
-            refresh_browser(ctx.browser.as_ref(), &stats.sent).await;
+            refresh_browser(ctx.browser.as_ref(), &stats.sent);
             if std::mem::take(&mut backlog.activate) {
                 active::ensure(&ctx.config).await;
             }
@@ -461,7 +461,7 @@ async fn attempt(
                 logging::ok("sandbox is back - the queued changes are uploaded");
             }
             report(ctx, held, &synced.sent, &synced.held);
-            refresh_browser(ctx.browser.as_ref(), &synced.sent).await;
+            refresh_browser(ctx.browser.as_ref(), &synced.sent);
         }
         Err(error) => {
             pending.extend(touched);
@@ -702,18 +702,14 @@ async fn transfer(ctx: &Ctx, manifest: &mut Manifest, work: Work) -> Result<Tran
     Ok(Transferred { sent, rejected })
 }
 
-async fn refresh_browser(browser: Option<&Browser>, sent: &[String]) {
+fn refresh_browser(browser: Option<&Browser>, sent: &[String]) {
     let Some(browser) = browser else {
         return;
     };
     if !worth_reloading(sent) {
         return;
     }
-    match browser.reload_storefront().await {
-        Ok(0) => logging::warn("no storefront tab open to reload"),
-        Ok(tabs) => logging::info(format!("reloaded {tabs} tab(s)")),
-        Err(error) => logging::warn(format!("{error:#}")),
-    }
+    browser.reload_soon();
 }
 
 fn classify(ctx: &Ctx, touched: &BTreeSet<PathBuf>) -> (Vec<LocalFile>, Vec<String>) {
